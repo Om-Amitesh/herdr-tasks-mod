@@ -11,7 +11,7 @@ Both adapters depend on version-specific local formats. Remote machines, custom 
 
 ## Codex activity
 
-Codex CLI 0.180.0 writes session events while the turn runs. The [App Server](https://developers.openai.com/codex/app-server/) exposes subscriptions to connected clients. Reading a thread does not subscribe to its events. The adapter leaves existing sessions alone and reads the same bounded local records as the checklist reader.
+Codex CLI 0.180.0 writes session events while the turn runs. During a prompt the terminal title alternates between `[ ! ] Action Required` and `[ . ] Action Required` prefixes. Title lookup strips these exact prefixes and still requires a unique match in the working directory. The [App Server](https://developers.openai.com/codex/app-server/) exposes subscriptions to connected clients. Reading a thread does not subscribe to its events. The adapter leaves existing sessions alone and reads the same bounded local records as the checklist reader.
 
 A recognized turn produces a ready snapshot with an optional `turn` summary even when `plans` is empty. A new turn clears previous activity. Tool calls and structured item results are correlated by ID in memory. A generic tool return cannot overwrite an explicit failure. Only known categories and states reach the feed. The token label reads `token_count.info.last_token_usage.total_tokens` without summing snapshots. For a truncated turn with an indexed ID, unstamped events are omitted, so the feed may be partial. Missing turn boundaries without a usable index produce a waiting state.
 

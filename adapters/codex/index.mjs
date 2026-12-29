@@ -19,7 +19,9 @@ async function query(db, sql) {
 // Herdr preserves the visible Codex title, which may be shortened by the TUI.
 export function matches(title, name) {
   if (!title || !name) return false;
-  const label = title.replace(/^[\u2800-\u28ff✓✔✗✘●○⚠⏺!]+\s*/u,'').split(' | ')[0].trim();
+  // Codex alternates the marker while waiting for user input.
+  const label = title.replace(/^\[ [!.] \] Action Required \| /,'')
+    .replace(/^[\u2800-\u28ff✓✔✗✘●○⚠⏺!]+\s*/u,'').split(' | ')[0].trim();
   if (label.endsWith('...') || label.endsWith('…')) {
     const prefix = label.replace(/(\.\.\.|…)$/u,'');
     return prefix.length >= 16 && name.startsWith(prefix);

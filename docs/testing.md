@@ -10,7 +10,9 @@ For Codex without a plan, run `node tests/protocol/codex.mjs --activity`. Open b
 
 ## Tasks panel verification
 
-The 59-test suite passed in the checkout and the extracted npm package on macOS. A synthetic six-step checklist rendered with two completed steps in the desktop graph, compact list and TUI. A separate synthetic Codex session displayed a connected graph of recent actions and a local timestamp without a progress meter. The compact list put the latest action first. The desktop checks covered both themes and widths of 260 and 340 px.
+The 60-test suite passed in the checkout and the extracted npm package on macOS. A synthetic six-step checklist rendered with two completed steps in the desktop graph, compact list and TUI. A separate synthetic Codex session displayed a connected graph of recent actions and a local timestamp without a progress meter. The compact list put the latest action first. The desktop checks covered both themes and widths of 260 and 340 px.
+
+A separate local Codex App Server 0.180.0 check used a synthetic provider and enabled the plan tool. The server emitted `turn/plan/updated`. During the same turn the CLI reader returned the corresponding completed, in-progress and pending steps from the local rollout.
 
 ## Earlier preview evidence
 

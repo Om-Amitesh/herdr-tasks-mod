@@ -45,6 +45,17 @@ test('sessions with a shared cwd match the current title or an explicit ID, neve
   assert.equal(read('--session','../invalid').session,null);
 });
 
+test('Codex action prompts retain a unique title match and preserve ambiguity', t => {
+  const {read,sql} = fixture(t);
+  for (const marker of ['[ ! ]', '[ . ]']) {
+    const title = marker + ' Action Required | Review 1 | project';
+    assert.equal(read('--title',title).session,session(1));
+  }
+  assert.equal(read('--title','Unknown | Review 1 | project').session,null);
+  sql("UPDATE threads SET title='Review 1'");
+  assert.equal(read('--title','[ ! ] Action Required | Review 1 | project').session,null);
+});
+
 test('CLI to both clients preserves state through fresh reads with no new files',t=>{
   const {read,home} = fixture(t);
   const inventory = ()=>readdirSync(home,{recursive:true}).map(f=>f==='sessions'?f:readFileSync(join(home,f)).toString('base64'));
