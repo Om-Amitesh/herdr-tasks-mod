@@ -24,7 +24,7 @@ const pluginCommand = (...args) => {
 const common = ['bin/tasks.mjs','core/sessions/terminal.mjs','core/tasks/view.mjs','core/activity/skills.mjs',
   'adapters/codex/index.mjs','adapters/opencode/index.mjs','LICENSE'];
 const tuiFiles = ['herdr-plugin.toml','tasks/host.mjs','tasks/view.mjs','tasks/open.mjs','tasks/pane.mjs'];
-const desktopFiles = ['tasks/main.js','tasks/model.js','tasks/mod.json','tasks-toggle/main.js','tasks-toggle/mod.json'];
+const desktopFiles = ['tasks/main.js','tasks/model.js','tasks/dots.svg','tasks/mod.json','tasks-toggle/main.js','tasks-toggle/mod.json'];
 
 function write(path, text) {
   mkdirSync(dirname(path),{recursive:true});

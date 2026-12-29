@@ -27,6 +27,8 @@ test('compact graph, explicit cancellation, and completed steps in an active pla
   v.update(ready(plan('waiting', [step('a', 'completed'), step('b', 'inProgress'), step('c', 'cancelled'), step('d')])))
   assert.match(screen(v), /Waiting · 1\/4/)
   assert.doesNotMatch(screen(v), /─/)
+  assert.match(screen(v), /█+░+ 25%/)
+  assert.doesNotMatch(screen(v, 18, 7), /█/)
   v.key('g')
   assert.match(screen(v), /┌─✓ a\n› ├─◉ b\n  ├─− c\n  └─○ d/)
   v.key('down')

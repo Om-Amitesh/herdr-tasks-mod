@@ -24,7 +24,7 @@ function harness() {
     } });
   }
   const api = {
-    ...model, View: class {}, div: builder, h_flex: builder, v_flex: builder,
+    ...model, View: class {}, div: builder, svg: builder, h_flex: builder, v_flex: builder,
     ScrollHandle: { new: () => ({ scroll_to_item(i) { env.scroll = i; } }) },
     checking: () => false, nextCommand: () => new Promise(() => {}),
     focused: () => env.focus, terminals: () => env.terms, theme: () => ({}),
@@ -141,7 +141,6 @@ test("1k ordered graph, narrow labels, expansion, paging and manual scroll", asy
   h.render();
   h.calls[0].resolve(reply(ready([plan("active", steps)])));
   await Promise.resolve();
-  h.key("g");
   h.render();
   assert.equal(h.view.at, 808);
   assert.equal(h.scroll, 8);
@@ -243,8 +242,9 @@ test("a covered desktop keeps the selected turn, pauses sampling and refreshes o
   assert.equal(h.view.t.id,"t1");
   assert.deepEqual(h.view.data.turn,turn);
   const labels = h.draws.flat().filter(([key])=>key==="child").map(([,text])=>text);
-  assert.ok(labels.includes("Turn · Working") && labels.includes("Command · Started"));
+  assert.ok(labels.includes("Turn · Working") && labels.includes("Command") && labels.includes("Started"));
   assert.ok(!labels.includes("No active tasks."));
+  assert.ok(!h.draws.flat().some(([k,v])=>k==="id" && ["graph","list","progress-fill"].includes(v)));
   h.visible = true;
   h.render();
   assert.equal(h.calls.length,2);
@@ -254,4 +254,52 @@ test("a covered desktop keeps the selected turn, pauses sampling and refreshes o
   h.hidden = true;
   h.render();
   assert.equal(h.view.data,null);
+});
+
+test("default graph has one progress meter, centered edges and a current-task shortcut", async () => {
+  const h = harness();
+  h.render();
+  h.calls[0].resolve(reply(ready([plan("active", [step("one","completed"),step("two","inProgress"),step("three")])])));
+  await Promise.resolve();
+  h.render();
+  const ids = () => h.draws.flat().filter(([key])=>key==="id").map(([,id])=>id);
+  assert.equal(h.view.graph,true);
+  assert.equal(ids().filter(id=>id.startsWith("edge-")).length,2);
+  assert.ok(ids().includes("current"));
+  const progress = h.draws.find(calls=>calls.some(([k,v])=>k==="id" && v==="progress-fill"));
+  assert.ok(progress.some(([k,v])=>k==="w" && v==="33.33%"));
+  h.key("g");
+  h.render();
+  assert.ok(ids().includes("progress-fill"));
+  assert.ok(!ids().some(id=>id.startsWith("edge-")));
+  h.key("f");
+  h.render();
+  assert.ok(!ids().includes("progress-fill"));
+});
+
+test("filter menu dismisses before the panel and activity expands under a checklist", async () => {
+  const h = harness();
+  h.render();
+  h.calls[0].resolve(reply({...ready([plan("active")]),
+    turn:{status:"Working",latest:"13:04:03",events:["Tool · Returned"]}}));
+  await Promise.resolve();
+  h.render();
+  const find = id => h.draws.find(calls => calls.some(([k,v])=>k==="id" && v===id));
+  const click = id => {
+    find(id).find(([k])=>k==="on_click")[1](null,h.cx);
+    h.render();
+  };
+  click("filter");
+  assert.ok(find("Finished"));
+  h.key("escape");
+  h.render();
+  assert.ok(!find("Finished"));
+  assert.ok(!find("activity-body"));
+  click("activity");
+  assert.ok(find("activity-body"));
+  assert.ok(h.draws.flat().some(([k,v])=>k==="child" && v==="Latest · 13:04:03"));
+  click("filter");
+  click("Finished");
+  assert.equal(h.view.filter,"Finished");
+  assert.ok(!find("task-0"));
 });

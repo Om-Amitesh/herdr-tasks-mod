@@ -58,7 +58,7 @@ export class View {
       const title = outcomes[plan.outcome] + ' · ' + done + '/' + plan.steps.length
       // An empty plan carries a turn outcome, never a synthetic step.
       if (!plan.steps.length) this.rows.push({ plan, title })
-      plan.steps.forEach((step, i) => this.rows.push({ plan, title, step, i }))
+      plan.steps.forEach((step, i) => this.rows.push({ plan, title, step, i, done }))
     }
     if (this.follow) this.current()
     else {
@@ -103,14 +103,24 @@ export class View {
   render(width, height, terminal, pinned, input) {
     const { data, rows, index } = this
     const row = rows[index]
+    const filter = filters[this.filter]
+    const mode = this.graph ? 'Graph' : 'List'
+    const scope = row && outcomes[row.plan.outcome] === filter ? '' : filter + ' · '
     const header = [
       (pinned ? 'Pinned ' : 'Tasks ') + terminal + ' · ' + (data.source || '') + ' ' + (data.session || ''),
-      filters[this.filter] + ' · ' + (this.graph ? 'Graph' : 'List') + (row ? ' · ' + row.title : ''),
+      scope + mode + (row ? ' · ' + row.title : ''),
     ]
+    if (row?.step && width >= 18 && height >= 10) {
+      const total = row.plan.steps.length
+      const cells = Math.min(width - 8, 60)
+      const complete = Math.floor(cells * row.done / total)
+      header.push('█'.repeat(complete) + '░'.repeat(cells - complete) + ' ' + Math.floor(100 * row.done / total) + '%')
+    }
     const turn = data.turn
     const recent = turn?.events.length ? ['Recent activity', ...turn.events] : []
     if (turn) {
-      header.push('Turn · ' + turn.status)
+      const latest = turn.latest && width >= 42 ? '   Latest · ' + turn.latest : ''
+      header.push('Turn · ' + turn.status + latest)
       if (turn.tokens != null && height >= 9) header.push('Last response · ' + turn.tokens + ' tokens')
     }
     const footer = input != null ? ['Session ID (Enter/Esc)', '> ' + input.slice(-Math.max(1, width - 4))]

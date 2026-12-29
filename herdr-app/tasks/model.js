@@ -57,6 +57,7 @@ export function decode(result, t) {
   return { source: data.source, session: data.session, state: data.state,
     turn: turn && {
       status: turn.status,
+      ...(/^\d\d:\d\d:\d\d$/.test(turn.latest) ? { latest: turn.latest } : {}),
       ...(Number.isSafeInteger(turn.tokens) ? { tokens: turn.tokens } : {}),
       events: turn.events.slice(0, 5),
     },

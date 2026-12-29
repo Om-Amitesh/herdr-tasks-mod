@@ -12,6 +12,11 @@ const turnLabels = new Map([
 function turnView({status, tokens, events}) {
   const turn = {status:turnLabels.get(status), events:[]};
   if (Number.isSafeInteger(tokens) && tokens >= 0) turn.tokens = tokens;
+  const timestamp = events[0]?.timestamp;
+  if (typeof timestamp === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(timestamp)) {
+    const date = new Date(timestamp);
+    if (Number.isFinite(date.getTime())) turn.latest = date.toTimeString().slice(0,8);
+  }
   for (const {kind, state} of events.slice(0,5)) {
     if (['Command','File edit','Search','Tool','Response','Skill'].includes(kind) &&
         ['Started','Returned','Ended','Completed','Failed','Declined','Cancelled'].includes(state))

@@ -74,12 +74,12 @@ export function parseEvents(lines, session, {status, partial=false, indexed}={})
   const pending = new Map();
   const recent = new Map();
   let tokens, skillEvents = [];
-  function recordItem(key, kind, state) {
+  function recordItem(key, kind, state, timestamp) {
     if (typeof key !== 'string' || !key || !kind) return;
     const previous = recent.get(key);
     if (previous && (state === 'Started' || (state === 'Returned' && previous.state !== 'Started'))) return;
     recent.delete(key);
-    recent.set(key,{kind,state});
+    recent.set(key,{kind,state,timestamp});
   }
   for (const line of lines) {
     // Skip unrelated rollout records before decoding. Never forward raw items.
@@ -105,7 +105,7 @@ export function parseEvents(lines, session, {status, partial=false, indexed}={})
       if (p.type === 'item_completed' || p.type === 'item_started') {
         const item = p.item;
         const state = p.type === 'item_started' ? 'Started' : results.get(item?.status) ?? 'Ended';
-        recordItem(item?.id, itemKinds.get(item?.type), state);
+        recordItem(item?.id, itemKinds.get(item?.type), state, record.timestamp);
       }
       if (p.type === 'token_count') {
         const total = p.info?.last_token_usage?.total_tokens;
@@ -120,10 +120,10 @@ export function parseEvents(lines, session, {status, partial=false, indexed}={})
     const turn = p.internal_chat_message_metadata_passthrough?.turn_id;
     if (!id || ((turn != null || requireStamp) && turn !== id)) continue;
     if ((p.type === 'function_call' || p.type === 'custom_tool_call') && p.name !== 'update_plan') {
-      recordItem(p.call_id, callKinds.get(p.name) ?? 'Tool', 'Started');
+      recordItem(p.call_id, callKinds.get(p.name) ?? 'Tool', 'Started', record.timestamp);
     }
     if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
-      recordItem(p.call_id, recent.get(p.call_id)?.kind, 'Returned');
+      recordItem(p.call_id, recent.get(p.call_id)?.kind, 'Returned', record.timestamp);
     }
     if (p.type === 'function_call' && p.name === 'update_plan') {
       try {

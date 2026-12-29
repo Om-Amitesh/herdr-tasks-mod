@@ -84,17 +84,18 @@ test('late attachment observes a planless Codex turn without exposing any raw co
     return tui.render(60,15,'t1',false).join('\n');
   }
   assert.match(snapshot(),/Command · Started/);
-  rows.push(msg('item_completed',{item:{id:'a',type:'CommandExecution',status:'failed',command:['private'],aggregated_output:'private'}}),
+  rows.push({...msg('item_completed',{item:{id:'a',type:'CommandExecution',status:'failed',command:['private'],aggregated_output:'private'}}),timestamp:'2026-02-15T15:04:03.000Z'},
     msg('token_count',{info:{last_token_usage:{total_tokens:32}}}));
   const live = snapshot();
   assert.match(live,/Turn · Working/);
   assert.match(live,/Command · Failed/);
   assert.match(live,/32 tokens/);
+  assert.match(live,/Latest · \d\d:\d\d:03/);
   assert.doesNotMatch(live,/Started|Waiting for plan|0\/0/);
   rows.push(msg('task_complete',{last_agent_message:'private'}));
   assert.match(snapshot(),/Turn · Completed/);
   rows.push(msg('task_started',{turn_id:'new'}));
-  assert.doesNotMatch(snapshot(),/Failed|32 tokens|Completed/);
+  assert.doesNotMatch(snapshot(),/Failed|32 tokens|Completed|Latest/);
   tui.update(read('--session',session(2)));
   assert.doesNotMatch(tui.render(60,15,'t2',false).join('\n'),/Command|32 tokens/);
 });
