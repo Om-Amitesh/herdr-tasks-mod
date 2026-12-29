@@ -29,7 +29,7 @@ function harness() {
     checking: () => false, nextCommand: () => new Promise(() => {}),
     focused: () => env.focus, terminals: () => env.terms, theme: () => ({}),
     layout: () => ({ children: [{ id: "tasks", hidden: env.hidden }] }),
-    window: () => ({ visible: true }), run: () => {},
+    window: () => ({ visible: env.visible ?? true }), run: () => {},
     exec: (name, args) => new Promise(resolve => env.calls.push({ name, args, resolve })),
   };
   const Tasks = Function(...Object.keys(api), code)(...Object.values(api));
@@ -225,4 +225,33 @@ test("the toggle reads current visibility and uses the palette command in both d
     calls.find(([key]) => key === "on_click")[1]();
   }
   assert.equal(panel.hidden, true);
+});
+
+test("a covered desktop keeps the selected turn, pauses sampling and refreshes on return", async () => {
+  const h = harness();
+  h.terms[0].status = null;
+  h.render();
+  const turn = {status:"Working",tokens:42,events:["Command · Started"]};
+  h.calls[0].resolve(reply({...ready([]), turn, reason:"No checklist reported for this turn."}));
+  await Promise.resolve();
+  assert.equal(h.sleeps.length,1);
+  h.visible = false;
+  h.sleeps[0].resolve();
+  await Promise.resolve();
+  h.render();
+  assert.equal(h.calls.length,1);
+  assert.equal(h.view.t.id,"t1");
+  assert.deepEqual(h.view.data.turn,turn);
+  const labels = h.draws.flat().filter(([key])=>key==="child").map(([,text])=>text);
+  assert.ok(labels.includes("Turn · Working") && labels.includes("Command · Started"));
+  assert.ok(!labels.includes("No active tasks."));
+  h.visible = true;
+  h.render();
+  assert.equal(h.calls.length,2);
+  h.calls[1].resolve(reply({...ready([]), turn:{status:"Completed",events:[]}}));
+  await Promise.resolve();
+  assert.equal(h.sleeps.length,1);
+  h.hidden = true;
+  h.render();
+  assert.equal(h.view.data,null);
 });

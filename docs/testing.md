@@ -6,6 +6,8 @@ Use a disposable HOME, HERDR_APP_HOME and XDG directories for installation tests
 
 Before publishing, follow the [release checklist](../.agents/workflows/release.md). Record blocked tests separately from passes.
 
+For Codex without a plan, run `node tests/protocol/codex.mjs --activity`. Open both clients mid-turn against synthetic records. Check that tool events and last-response tokens are visible, no checklist appears, and a failed command leaves the turn working. End the turn, then switch sessions. Verify activity clears, desktop sampling pauses when covered and the next visible read refreshes the snapshot.
+
 ## Local preview evidence
 
 The same 48 tests passed on macOS arm64 and Linux Alpine with Node 20 and 22. The Linux runs used disposable containers. They did not run the native Herdr clients. The [Codex probe](../tests/protocol/README.md) is a separate opt-in check.

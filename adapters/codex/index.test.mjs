@@ -14,10 +14,10 @@ const parse = (lines,opts) => view(parseEvents(lines,'session',opts));
 
 test('accept only acknowledged calls and keep the prior plan through a failed edit',()=>{
   for (const output of ['unsupported call: update_plan','Plan updated?','']) {
-    assert.equal(parse([start,write([task('x')]),ack('A',output)]).state,'waiting');
+    assert.equal(parse([start,write([task('x')]),ack('A',output)]).plans.length,0);
   }
   assert.equal(parse([...initial,write([]),ack('A','error')]).plans[0].steps.length,2);
-  assert.equal(parse([start,write([task('x')]),ack('B')]).state,'waiting');
+  assert.equal(parse([start,write([task('x')]),ack('B')]).plans.length,0);
   assert.equal(parse([...initial,write([]),ack()]).plans.length,0);
   assert.equal(parse([...initial,event('task_started',{turn_id:'new'})]).plans.length,0);
 });
@@ -46,8 +46,8 @@ test('turn outcome never rewrites reported step progress',()=>{
 test('large turns require a matching stamped call and response',()=>{
   const opts = {partial:true,indexed:{turn_id:'T',status:'completed'}};
   const stamp = (line,turn_id) => item({...JSON.parse(line).payload,internal_chat_message_metadata_passthrough:{turn_id}});
-  assert.equal(parse(initial.slice(1),opts).state,'waiting');
-  assert.equal(parse([stamp(initial[1],'T'),stamp(ack(),'old')],opts).state,'waiting');
+  assert.equal(parse(initial.slice(1),opts).plans.length,0);
+  assert.equal(parse([stamp(initial[1],'T'),stamp(ack(),'old')],opts).plans.length,0);
   assert.equal(parse(initial.slice(1).map(line=>stamp(line,'T')),opts).plans[0].outcome,'incomplete');
 });
 
@@ -61,4 +61,39 @@ test('thousand step plan retains order and strips control sequences',()=>{
   const steps = Array.from({length:1000},(_,i)=>task('task '+i+'\u001b'));
   const result = parse([start,write(steps),ack()]);
   assert.equal(result.plans[0].steps[999].text,'task 999');
+});
+
+test('reported tool results win over duplicate calls and unclassified output',()=>{
+  const call = item({type:'function_call',call_id:'x',name:'exec_command',arguments:'private'});
+  const end = event('item_completed',{item:{type:'CommandExecution',id:'x',status:'failed',command:['private']}});
+  const tool = item({type:'custom_tool_call',call_id:'y',name:'private',input:'private'});
+  const result = parse([start,call,end,call,ack('x','private'),tool,
+    item({type:'custom_tool_call_output',call_id:'y',output:'private'}),
+    event('item_completed',{item:{type:'UserMessage',id:'z',content:'private'}}),
+    event('token_count',{info:{last_token_usage:{total_tokens:-10}}})]);
+  assert.deepEqual(result.turn,{status:'Working',events:['Tool · Returned','Command · Failed']});
+  assert.ok(!JSON.stringify(result).includes('private'));
+  assert.deepEqual(result.plans,[]);
+});
+
+test('large turns do not inherit unstamped or mismatched activity',()=>{
+  const opts = {partial:true,indexed:{turn_id:'T',status:'completed'}};
+  const completed = turn_id => event('item_completed',{turn_id,item:{type:'FileChange',id:'x',status:'completed'}});
+  const stale = [completed('old'),completed(undefined),event('token_count',{turn_id:undefined,info:{last_token_usage:{total_tokens:200}}})];
+  assert.deepEqual(parse(stale,opts).turn,{status:'Completed',events:[]});
+  assert.deepEqual(parse([...stale,completed('T')],opts).turn.events,['File edit · Completed']);
+  assert.equal(parse(stale,{partial:true}).turn,undefined);
+});
+
+test('five latest items stay independent of the checklist and turn outcome',()=>{
+  const events = Array.from({length:8},(_,i)=>event('item_completed',{
+    item:{type:'CommandExecution',id:String(i),status:'completed'}}));
+  const data = parse([...initial,...events,event('task_complete')]);
+  assert.equal(data.turn.events.length,5);
+  assert.equal(data.turn.status,'Completed');
+  assert.equal(data.plans[0].outcome,'incomplete');
+  assert.equal(parse([start],{status:'blocked'}).turn.status,'Waiting');
+  assert.equal(parse([start,event('turn_aborted')]).turn.status,'Interrupted');
+  assert.equal(parse([start,event('turn_aborted',{reason:'cancelled'})]).turn.status,'Cancelled');
+  assert.equal(parse([start,event('turn_failed')]).turn.status,'Failed');
 });

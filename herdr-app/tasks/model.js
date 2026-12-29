@@ -53,7 +53,13 @@ export function decode(result, t) {
     });
     plans.push({ id: p.id, outcome: p.outcome, steps });
   }
+  const turn = data.source === "codex" && data.state === "ready" ? data.turn : undefined;
   return { source: data.source, session: data.session, state: data.state,
+    turn: turn && {
+      status: turn.status,
+      ...(Number.isSafeInteger(turn.tokens) ? { tokens: turn.tokens } : {}),
+      events: turn.events.slice(0, 5),
+    },
     reason: typeof data.reason === "string" ? data.reason.slice(0, 300) : "",
     plans, skills: skills(data.skills) };
 }

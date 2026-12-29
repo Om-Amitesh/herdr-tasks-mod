@@ -61,3 +61,40 @@ test('CLI to both clients preserves state through fresh reads with no new files'
   }
   assert.deepEqual(inventory(),before);
 });
+
+test('late attachment observes a planless Codex turn without exposing any raw content', t => {
+  const {read,home} = fixture(t);
+  const file = join(home,'sessions','rollout-'+session(1)+'.jsonl');
+  const msg = (type,extra={}) => ({type:'event_msg',payload:{type,turn_id:'demo',...extra}});
+  const rows = [
+    msg('task_started'),
+    {type:'response_item',payload:{type:'function_call',name:'exec_command',call_id:'a',arguments:'private'}},
+  ];
+  const tui = new View();
+  function snapshot() {
+    writeFileSync(file,rows.map(r => JSON.stringify(r)).join('\n')+'\n');
+    const data = read('--session',session(1));
+    assert.doesNotMatch(JSON.stringify(data),/private/);
+    assert.deepEqual(data.plans,[]);
+    const app = decode({code:0,stdout:JSON.stringify(data)},{});
+    assert.deepEqual(app.turn,data.turn);
+    assert.deepEqual(rowsFor(app,'Active'),[]);
+    tui.update(data);
+    assert.equal(tui.rows.length,0);
+    return tui.render(60,15,'t1',false).join('\n');
+  }
+  assert.match(snapshot(),/Command · Started/);
+  rows.push(msg('item_completed',{item:{id:'a',type:'CommandExecution',status:'failed',command:['private'],aggregated_output:'private'}}),
+    msg('token_count',{info:{last_token_usage:{total_tokens:32}}}));
+  const live = snapshot();
+  assert.match(live,/Turn · Working/);
+  assert.match(live,/Command · Failed/);
+  assert.match(live,/32 tokens/);
+  assert.doesNotMatch(live,/Started|Waiting for plan|0\/0/);
+  rows.push(msg('task_complete',{last_agent_message:'private'}));
+  assert.match(snapshot(),/Turn · Completed/);
+  rows.push(msg('task_started',{turn_id:'new'}));
+  assert.doesNotMatch(snapshot(),/Failed|32 tokens|Completed/);
+  tui.update(read('--session',session(2)));
+  assert.doesNotMatch(tui.render(60,15,'t2',false).join('\n'),/Command|32 tokens/);
+});

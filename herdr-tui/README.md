@@ -52,7 +52,9 @@ Close open Tasks panes before upgrading or removing the plugin. To unregister it
 
 The first header line shows the Herdr pane and available session identity. For manual selection use a Codex UUID or OpenCode `ses_…` ID. Filters operate on the plans currently returned by the CLI. An empty filter does not establish that the session has no older history. The graph follows reported order. Enter shows linked skills separately from session activity.
 
-The pane reads Herdr's launch context and listens to focus, lifecycle and status events on the local socket. It resolves the terminal ID, foreground PID and available session metadata before invoking the CLI. It refreshes after events and 750 ms after a read while Herdr reports working. If a harness changes without emitting a Herdr event while idle, press r. The plugin keeps its selection and display in memory until the pane exits.
+For Codex, the turn state and optional last-response token count appear in the header when space permits. Recent activity appears in place of a missing checklist. Press Enter to inspect activity alongside step details. The filters apply only to plans.
+
+The pane reads Herdr's launch context and listens to focus, lifecycle and status events on the local socket. It resolves the terminal ID, foreground PID and available session metadata before invoking the CLI. It refreshes after events and 750 ms after a read while Herdr reports working or its status is unknown and the Codex turn is working. If a harness changes without emitting a Herdr event while idle, press r. The plugin keeps its selection and display in memory until the pane exits.
 
 ## Verification
 

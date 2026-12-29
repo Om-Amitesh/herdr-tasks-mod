@@ -53,29 +53,64 @@ async function lookup(home, {session,cwd,title,pid}) {
   if (candidates.length === 1 && uuid.test(candidates[0].id)) return candidates[0];
 }
 
+// Keys are used only to correlate events in memory. Neither identifiers nor
+// tool names, arguments, messages, paths or outputs enter the activity feed.
+const callKinds = new Map([
+  ['exec_command','Command'], ['shell','Command'], ['shell_command','Command'],
+  ['apply_patch','File edit'], ['web_search','Search'], ['skill','Skill'],
+]);
+const itemKinds = new Map([
+  ['CommandExecution','Command'], ['FileChange','File edit'], ['WebSearch','Search'],
+  ['McpToolCall','Tool'], ['AgentMessage','Response'],
+]);
+const results = new Map([
+  ['completed','Completed'], ['failed','Failed'], ['declined','Declined'],
+  ['cancelled','Cancelled'], ['in_progress','Started'],
+]);
+
 export function parseEvents(lines, session, {status, partial=false, indexed}={}) {
   let id = indexed?.turn_id, steps, outcome = 'active';
   let requireStamp = Boolean(id);
   const pending = new Map();
-  let activity = [];
+  const recent = new Map();
+  let tokens, skillEvents = [];
+  function recordItem(key, kind, state) {
+    if (typeof key !== 'string' || !key || !kind) return;
+    const previous = recent.get(key);
+    if (previous && (state === 'Started' || (state === 'Returned' && previous.state !== 'Started'))) return;
+    recent.delete(key);
+    recent.set(key,{kind,state});
+  }
   for (const line of lines) {
-    // Skip message bodies and command results before JSON decoding.
+    // Skip unrelated rollout records before decoding. Never forward raw items.
     if (!/^\s*[{].{0,100}"type":\s*"(event_msg|response_item)"/.test(line)) continue;
-    if (!/(task_started|task_complete|turn_aborted|turn_failed|function_call)/.test(line.slice(0, 300))) continue;
+    if (!/(task_started|task_complete|turn_aborted|turn_failed|function_call|custom_tool_call|item_completed|item_started|token_count)/.test(line.slice(0, 300))) continue;
     let record;
     try { record = JSON.parse(line); } catch { continue; }
     const p = record?.payload;
     if (!p) continue;
     if (record.type === 'event_msg') {
-      if (p.type === 'task_started' && p.turn_id) {
+      if (p.type === 'task_started' && typeof p.turn_id === 'string' && p.turn_id) {
+        if (id === p.turn_id && !requireStamp) continue;
         id = p.turn_id;
         requireStamp = false;
         steps = undefined;
         pending.clear();
+        recent.clear();
+        tokens = undefined;
         outcome = 'active';
-        activity = [];
+        skillEvents = [];
       }
-      if (!id || (p.turn_id && p.turn_id !== id)) continue;
+      if (!id || ((p.turn_id != null || requireStamp) && p.turn_id !== id)) continue;
+      if (p.type === 'item_completed' || p.type === 'item_started') {
+        const item = p.item;
+        const state = p.type === 'item_started' ? 'Started' : results.get(item?.status) ?? 'Ended';
+        recordItem(item?.id, itemKinds.get(item?.type), state);
+      }
+      if (p.type === 'token_count') {
+        const total = p.info?.last_token_usage?.total_tokens;
+        if (Number.isSafeInteger(total) && total >= 0) tokens = total;
+      }
       if (p.type === 'turn_aborted') outcome = p.reason === 'cancelled' ? 'cancelled' : 'interrupted';
       if (p.type === 'task_complete' && outcome === 'active') outcome = 'ended';
       if (p.type === 'turn_failed') outcome = 'failed';
@@ -83,7 +118,13 @@ export function parseEvents(lines, session, {status, partial=false, indexed}={})
     }
     if (record.type !== 'response_item') continue;
     const turn = p.internal_chat_message_metadata_passthrough?.turn_id;
-    if (!id || ((turn || requireStamp) && turn !== id)) continue;
+    if (!id || ((turn != null || requireStamp) && turn !== id)) continue;
+    if ((p.type === 'function_call' || p.type === 'custom_tool_call') && p.name !== 'update_plan') {
+      recordItem(p.call_id, callKinds.get(p.name) ?? 'Tool', 'Started');
+    }
+    if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
+      recordItem(p.call_id, recent.get(p.call_id)?.kind, 'Returned');
+    }
     if (p.type === 'function_call' && p.name === 'update_plan') {
       try {
         const {plan} = JSON.parse(p.arguments);
@@ -99,21 +140,24 @@ export function parseEvents(lines, session, {status, partial=false, indexed}={})
       pending.delete(p.call_id);
     }
     if (p.type === 'function_call' && p.name === 'skill') {
-      try { activity.push({name:JSON.parse(p.arguments).name,action:'invoked'}); } catch {}
+      try { skillEvents.push({name:JSON.parse(p.arguments).name,action:'invoked'}); } catch {}
     }
   }
-  const base = empty('codex',session,'waiting', !id && partial ?
-    'Turn outside the bounded read window.' : 'No plan reported for this turn.');
-  base.skills = activity.slice(-32);
-  if (!steps?.length) return base;
+  if (!id) return empty('codex',session,'waiting',partial ?
+    'Turn outside the bounded read window.' : 'No turn reported yet.');
+  const base = empty('codex',session,'ready','');
+  base.skills = skillEvents.slice(-32);
   if (requireStamp && outcome === 'active') {
     outcome = {completed:'ended',interrupted:'interrupted',failed:'failed'}[indexed.status] ?? 'active';
   }
+  if (outcome === 'active' && status === 'blocked') outcome = 'waiting';
+  base.turn = {status:outcome, tokens, events:[...recent.values()].slice(-5).reverse()};
+  if (!steps?.length) return {...base,reason:partial ?
+    'No checklist in recent events.' : 'No checklist reported for this turn.'};
   if (outcome === 'ended') {
     outcome = steps.every(s => s.status === 'completed') ? 'finished' : 'incomplete';
   }
-  if (outcome === 'active' && status === 'blocked') outcome = 'waiting';
-  return {...base,state:'ready',reason:'',plans:[{id,outcome,steps}]};
+  return {...base,plans:[{id,outcome,steps}]};
 }
 
 export async function read(options) {

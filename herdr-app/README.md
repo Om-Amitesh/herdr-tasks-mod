@@ -23,7 +23,9 @@ Click a task to expand it. While the panel is shown, the palette also offers **T
 
 A graph arrow indicates plan order. Each page contains at most 50 steps. Scrolling with the wheel pauses automatic tracking. Select **Go to current** to resume. History filters cover only plans returned by the CLI. The interface cannot infer support for older plans from an empty array.
 
-Focus, turn and status changes trigger reads. A visible panel checks again 800 ms after each read during a working turn. Idle terminals rely on Herdr events or manual refresh. The mod stores no files or shared settings. Herdr can retain a hidden view in memory when toggled externally. Closing with × or Esc clears the view immediately.
+The Codex turn summary stays above the plan filters. Recent activity follows the checklist, or appears on its own when no checklist is available. The right panel can show a failed command while the turn is still working.
+
+Focus, turn and status changes trigger reads. A visible panel checks again 800 ms after each read during a working turn. If Herdr has no status, a working Codex turn also triggers this timer. Covering the window pauses the timer and keeps the selected snapshot. Idle terminals rely on Herdr events or manual refresh. The mod stores no files or shared settings. Herdr can retain a hidden view in memory when toggled externally. Closing with × or Esc clears the view immediately.
 
 ## Checks
 

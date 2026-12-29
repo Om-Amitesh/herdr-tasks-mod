@@ -1,16 +1,16 @@
 # Herdr Tasks
 
-See a running Codex or OpenCode checklist alongside your terminal. Follow focus, pin a session, and switch between a list and a connected graph. This is a local preview. Both native clients were exercised on macOS. Linux coverage is limited to the offline suite.
+Follow Codex activity and Codex or OpenCode checklists alongside your terminal. Follow focus, pin a session, and switch between a list and a connected graph. This is a local preview. Both native clients were exercised on macOS. Linux coverage is limited to the offline suite.
 
 ![Herdr Tasks graph in a right panel beside Codex](docs/images/desktop-graph.png)
 
 The desktop screenshots use a real Codex CLI and synthetic local responses. [View the compact list in a light theme](docs/images/desktop-list.png).
 
-**Check your harness first.** A session can be working without publishing a checklist. Herdr Tasks never asks an agent to make a plan or changes its configuration.
+**No checklist?** Codex can still show turn status, recent activity and reported token usage. Herdr Tasks never asks an agent to make a plan or changes its configuration.
 
 | Source | What the panel can read |
 | --- | --- |
-| Codex CLI 0.180.0 | Successful `update_plan` calls in the current turn. In a fresh test profile the tool required `codex -c tools.update_plan.enabled=true`. This setting applies to that launch. Tool availability and actual use vary by model. |
+| Codex CLI 0.180.0 | Current turn events from the local session. Checklists require successful `update_plan` calls. In a fresh test profile the tool required `codex -c tools.update_plan.enabled=true`. This setting applies to that launch. Tool availability and actual use vary by model. |
 | OpenCode 2.5.1 | Completed experimental `todowrite` calls. The tool is disabled by default. See [protocol limits](adapters/opencode/README.md). |
 
 ## Install from a checkout
@@ -39,6 +39,16 @@ herdr plugin action invoke herdr.tasks.open
 ```
 
 Close Tasks panes and switch back to the original desktop layout before removal. Keep the TUI server running for unlinking. From this checkout run `./uninstall.sh`. Modified personal layouts are preserved. If you edit installed code, back up your changes and restore the installed version before upgrading or uninstalling.
+
+## Follow Codex without a plan
+
+Focus a local Codex terminal or pin its session ID. Herdr Tasks reads the current turn, including when you open the panel mid-turn. No extra server, hook or planning flag is required for activity. If automatic matching is ambiguous, select the session explicitly.
+
+- **Turn** shows the execution state. A completed turn can still have an unfinished checklist.
+- **Recent activity** shows up to five reported actions, newest first. “Returned” means the tool responded. Only an explicit status establishes success or failure. The feed omits commands, paths, arguments and output.
+- **Last response** shows the latest reported token count for a single response, when available. It is neither a session total nor a progress estimate.
+
+Filters apply to checklists. In the TUI, press Enter for recent activity when a checklist fills the pane. If Codex publishes no checklist, the activity stays visible and the list and graph stay empty.
 
 ## Read a plan
 

@@ -10,8 +10,12 @@ const messages = {
   disconnected: "Session disconnected.",
 };
 
-function visible() {
-  return window()?.visible && !layout()?.children?.find(n => n.id === "tasks")?.hidden;
+function sampling(status, data) {
+  return status === "working" || ((!status || status === "unknown") && data.turn?.status === "Working");
+}
+
+function panelHidden() {
+  return layout()?.children?.find(n => n.id === "tasks")?.hidden;
 }
 
 export default class Tasks extends View {
@@ -91,7 +95,7 @@ export default class Tasks extends View {
 
   sync(cx, force = false) {
     if (checking()) return;
-    if (!visible()) return this.reset();
+    if (panelHidden()) return this.reset();
     const t = target(focused(), terminals(), this.pin);
     const identity = JSON.stringify([t?.id, t?.pid, t?.source, t?.session, t?.gone]);
     if (identity !== this.identity) {
@@ -101,7 +105,13 @@ export default class Tasks extends View {
     }
     this.t = t;
     if (!t || t.remote || t.gone) return;
+    // A covered window still has a selected terminal. Keep the snapshot but
+    // pause polling until macOS presents the window again.
     const signal = JSON.stringify([t.status, t.turn]);
+    if (!force && !window()?.visible) {
+      this.signal = null;
+      return;
+    }
     if (this.request || (!force && signal === this.signal)) return;
     this.signal = signal;
     const token = this.request = {};
@@ -114,7 +124,7 @@ export default class Tasks extends View {
       }
       if (this.request !== token) return;
       this.request = null;
-      if (!visible()) return this.reset();
+      if (panelHidden()) return this.reset();
       if (data.session !== this.data?.session) {
         this.data = null;
         this.selectFilter(this.filter);
@@ -122,12 +132,14 @@ export default class Tasks extends View {
       this.update(data);
       cx.notify();
       // Status changes trigger reads through render. Only sample during a live turn.
-      if (t.status === "working" && data.state !== "unsupported") {
+      if (!window()?.visible) { this.signal = null; return; }
+      if (sampling(t.status, data) && data.state !== "unsupported") {
         await cx.sleep(800);
         if (this.data === data) {
-          if (!visible()) return this.reset();
+          if (panelHidden()) return this.reset();
+          if (!window()?.visible) { this.signal = null; return; }
           const now = target(focused(), terminals(), this.pin);
-          if (now?.status === "working") this.sync(cx, true);
+          if (now && sampling(now.status, data)) this.sync(cx, true);
         }
       }
     });
@@ -234,6 +246,12 @@ export default class Tasks extends View {
     panel.child(bar().child(button("pin", this.pin ? "Unpin" : "Pin", () => this.togglePin(), !!this.pin))
       .child(button("paste", "Paste ID", cx => this.paste(cx)))
       .child(button("refresh", "Refresh", cx => this.sync(cx, true))));
+    const turn = data?.turn;
+    if (turn) {
+      panel.child(bar().child(div().font_semibold().text_color(t.accent).child("Turn · " + turn.status)));
+      if (turn.tokens != null)
+        panel.child(div().text_size(12).text_color(t.muted).child("Last response · " + turn.tokens + " tokens"));
+    }
     panel.child(bar().children(filters.map(f => button(f, f, () => this.selectFilter(f), this.filter === f))));
     if (this.note) panel.child(div().text_color(t.blocked).child(this.note));
     const start = Math.floor(this.at / pageSize) * pageSize;
@@ -248,10 +266,15 @@ export default class Tasks extends View {
       .track_scroll(this.scroll).on_scroll_wheel(() => { this.follow = false; });
     this.rows.slice(start, start + pageSize).forEach((r, i) => list.child(this.row(r, start + i, t)));
     const state = this.t?.remote ? "Local terminals only." : this.t?.gone ? messages.disconnected :
-      !id ? "Focus a terminal to see its tasks." : !data ? "Reading plan…" : messages[data.state];
+      !id ? "Focus a terminal to see its tasks." : !data ? "Reading session…" : messages[data.state];
+    if (turn?.events.length) {
+      list.child(div().font_semibold().pt(6).child("Recent activity"));
+      for (const item of turn.events)
+        list.child(div().text_color(t.foreground).child(item));
+    }
     if (state) list.child(div().text_color(t.muted).child(state));
     if (data?.reason) list.child(div().text_color(t.muted).child(data.reason));
-    if (!state && !this.rows.length) list.child(div().text_color(t.muted)
+    if (!state && !this.rows.length && !data?.reason) list.child(div().text_color(t.muted)
       .child(this.filter === "Active" ? "No active tasks." : "No matching plans reported."));
     if (data?.skills?.length) {
       list.child(div().pt(10).font_semibold().child("Session activity"));

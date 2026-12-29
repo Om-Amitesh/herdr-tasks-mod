@@ -88,6 +88,7 @@ async function refresh() {
     signal.throwIfAborted()
     if (pin?.session && data.session && data.session !== pin.session) return show({ state: 'disconnected' })
     if (pin && !pin.session) pin.session = data.session
+    if (!current.status || current.status === 'unknown') working = data.turn?.status === 'Working'
     show(data)
   } catch {
     if (!signal.aborted) show({ state: 'disconnected' })

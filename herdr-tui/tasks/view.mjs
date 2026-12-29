@@ -6,7 +6,7 @@ const outcomes = {
 const statuses = { cancelled: '− Cancelled', completed: '✓ Completed', pending: '○ To do', inProgress: '◉ In progress' }
 const messages = {
   disconnected: 'Disconnected · r retry', waiting: 'Waiting for plan updates',
-  unsupported: 'Unsupported source', loading: 'Reading plan…',
+  unsupported: 'Unsupported source', loading: 'Reading session…',
 }
 
 function clean(value) {
@@ -107,6 +107,12 @@ export class View {
       (pinned ? 'Pinned ' : 'Tasks ') + terminal + ' · ' + (data.source || '') + ' ' + (data.session || ''),
       filters[this.filter] + ' · ' + (this.graph ? 'Graph' : 'List') + (row ? ' · ' + row.title : ''),
     ]
+    const turn = data.turn
+    const recent = turn?.events.length ? ['Recent activity', ...turn.events] : []
+    if (turn) {
+      header.push('Turn · ' + turn.status)
+      if (turn.tokens != null && height >= 9) header.push('Last response · ' + turn.tokens + ' tokens')
+    }
     const footer = input != null ? ['Session ID (Enter/Esc)', '> ' + input.slice(-Math.max(1, width - 4))]
       : this.detail ? ['↑↓ scroll · Enter back']
       : ['f filter · g view · c current · ↵ details', 's session · p pin · [] pane · r refresh · q quit']
@@ -120,13 +126,16 @@ export class View {
         lines.push(statuses[row.step.status], row.step.text, '', 'Task skills')
         lines.push(...(row.step.skills?.length ? activity(row.step.skills) : ['No linked skill reported']))
       }
+      if (recent.length) lines.push(...recent)
       lines.push('', 'Session activity', ...(data.skills?.length ? activity(data.skills) : ['Skill activity unavailable']))
       const full = lines.flatMap(line => wrap(line, Math.max(2, width - 2)))
       this.maxOffset = Math.max(0, full.length - size)
       this.offset = Math.min(this.offset, this.maxOffset)
       body = full.slice(this.offset, this.offset + size)
     } else if (!row) {
-      body.push(messages[data.state] || (this.filter ? 'No matching plans reported' : 'No active tasks'))
+      if (turn && recent.length) body.push(...(size < 3 ? turn.events.slice(0,1) : recent.slice(0,size-1)))
+      if (!data.reason || !turn)
+        body.push(messages[data.state] || (this.filter ? 'No matching plans reported' : 'No active tasks'))
     } else {
       const start = Math.max(0, Math.min(rows.length - size, index - Math.floor(size / 2)))
       body = rows.slice(start, start + size).map(({ step, i, plan, title }, n) => {
