@@ -50,7 +50,7 @@ Close open Tasks panes before upgrading or removing the plugin. To unregister it
 | r | Refresh the selected terminal |
 | q or Ctrl+C | Close Tasks |
 
-The first header line shows the Herdr pane and available session identity. For manual selection use a Codex UUID or OpenCode `ses_…` ID. Codex starts on **Latest** and keeps the last checklist visible across turns. Use F to reach older checklists under **Finished**, **Interrupted** or **All**. An empty filter does not establish that the session has no older history. The graph follows reported order. At 18 columns and 10 rows or larger, a bar tracks completed steps in the selected plan. Enter shows linked skills separately from session skills.
+The first header line shows the Herdr pane and available session identity. For manual selection use a Codex UUID or OpenCode `ses_…` ID. Codex starts on **Latest** and keeps the last checklist visible across turns. Use F to reach older checklists under **Finished**, **Interrupted** or **All**. An empty filter does not establish that the session has no older history. For [linked tasks](../README.md#show-two-tasks-joining-into-one), Graph shows the step and its parents as `#3 ← #1, #2`. Enter shows all parent numbers, including any clipped in a narrow pane. Plain plans follow reported order. At 18 columns and 10 rows or larger, a bar tracks completed steps in the selected plan. Enter shows linked skills separately from session skills.
 
 For Codex, the turn state, local time of the latest action and optional last-response token count appear in the header when space permits. Press Enter to see a single command preview with reported timing, exit code and any available explanation. Only checklists appear in the list and graph.
 

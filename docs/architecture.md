@@ -9,6 +9,10 @@ The GPUI panel and terminal split ask a short-lived Node reader for one JSON vie
 
 Both adapters depend on version-specific local formats. Remote machines, custom storage schemes and conversation inference are out of scope. Update the adapter tests before accepting new schemas.
 
+## Task links
+
+The shared reader recognizes a trailing `[after 1,2]` on a reported step from either adapter. It removes a valid suffix and emits sorted, one-based `dependsOn` numbers. Only distinct, earlier steps in the same plan qualify, so cycles are impossible. Invalid references stay in the label. A linked plan suppresses implicit sequence arrows. Desktop groups adjacent parents within a page while retaining each task’s index for navigation. Both clients use numbered references for edges that cannot be drawn locally.
+
 ## Codex activity
 
 Codex CLI 0.180.0 writes session events while the turn runs. During a prompt the terminal title alternates between `[ ! ] Action Required` and `[ . ] Action Required` prefixes. Title lookup strips these exact prefixes and still requires a unique match in the working directory. The [App Server](https://developers.openai.com/codex/app-server/) exposes subscriptions to connected clients. Reading a thread does not subscribe to its events. The adapter leaves existing sessions alone and reads the same bounded local records as the checklist reader.

@@ -33,6 +33,17 @@ function turnView({status, tokens, events}) {
   return turn;
 }
 
+// A suffix opts into plan-local links. Earlier references make cycles impossible.
+function taskLabel(raw, index) {
+  const text = clean(raw).slice(0,2048);
+  if (raw !== text) return {text};
+  const match = / \[after ([1-9]\d{0,3}(?:, ?[1-9]\d{0,3})*)\]$/.exec(text);
+  if (!match) return {text};
+  const dependsOn = match[1].split(',').map(Number).sort((a,b)=>a-b);
+  if (dependsOn.some((n,i)=>n > index || n === dependsOn[i-1])) return {text};
+  return {text:text.slice(0,match.index).trimEnd(),dependsOn};
+}
+
 export function view(result) {
   const {source, session, state, reason} = result;
   const output = empty(source, session, state, clean(reason).slice(0, 180));
@@ -48,10 +59,10 @@ export function view(result) {
       break;
     }
     remaining -= steps.length;
-    output.plans.push({id: clean(id).slice(0,128), outcome, steps: steps.map(step => {
+    output.plans.push({id: clean(id).slice(0,128), outcome, steps: steps.map((step,index) => {
       if (!['pending','inProgress','completed','cancelled'].includes(step.status) || typeof step.text !== 'string')
         throw new Error('Unknown step format');
-      return {text: clean(step.text).slice(0,2048), status: step.status, skills: skills(step.skills)};
+      return {...taskLabel(step.text,index), status: step.status, skills: skills(step.skills)};
     })});
   }
   return output;
