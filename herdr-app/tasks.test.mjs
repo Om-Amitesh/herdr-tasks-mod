@@ -242,9 +242,9 @@ test("a covered desktop keeps the selected turn, pauses sampling and refreshes o
   assert.equal(h.view.t.id,"t1");
   assert.deepEqual(h.view.data.turn,turn);
   const labels = h.draws.flat().filter(([key])=>key==="child").map(([,text])=>text);
-  assert.ok(labels.includes("Turn · Working") && labels.includes("Command") && labels.includes("Started"));
+  assert.ok(labels.includes("Turn · Working") && labels.includes("Command") && labels.includes("STARTED"));
   assert.ok(!labels.includes("No active tasks."));
-  assert.ok(!h.draws.flat().some(([k,v])=>k==="id" && ["graph","list","progress-fill"].includes(v)));
+  assert.ok(!h.draws.flat().some(([k,v])=>k==="id" && ["filter","progress-fill"].includes(v)));
   h.visible = true;
   h.render();
   assert.equal(h.calls.length,2);
@@ -302,4 +302,28 @@ test("filter menu dismisses before the panel and activity expands under a checkl
   click("Finished");
   assert.equal(h.view.filter,"Finished");
   assert.ok(!find("task-0"));
+});
+
+test("live actions use the connected graph without inventing checklist steps or progress", async () => {
+  const h = harness();
+  h.render();
+  h.calls[0].resolve(reply({...ready([]), turn:{status:"Working",latest:"12:45:00",
+    events:["Tool · Started","Command · Failed","File edit · Completed"]}}));
+  await Promise.resolve();
+  h.render();
+  const ids = () => h.draws.flat().filter(([k])=>k==="id").map(([,v])=>v);
+  const labels = () => h.draws.flat().filter(([k,v])=>k==="child" && typeof v==="string").map(([,v])=>v);
+  assert.deepEqual(h.view.rows,[]);
+  assert.equal(ids().filter(id=>id.startsWith("edge-")).length,2);
+  assert.ok(ids().includes("latest") && !ids().includes("filter"));
+  assert.ok(!ids().some(id=>id.startsWith("task-") || id==="progress-fill"));
+  assert.ok(labels().indexOf("File edit") < labels().indexOf("Tool"));
+  assert.ok(labels().includes("FAILED") && labels().includes("STARTED"));
+  h.key("c");
+  assert.equal(h.scroll,2);
+  h.key("g");
+  h.render();
+  assert.ok(!ids().some(id=>id.startsWith("edge-")));
+  assert.ok(labels().indexOf("Tool") < labels().indexOf("File edit"));
+  assert.equal(h.scroll,0);
 });

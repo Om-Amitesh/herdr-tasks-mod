@@ -64,7 +64,7 @@ export default class Tasks extends View {
           this.graph = command === "graph";
           this.reveal();
         }
-        if (command === "current" && this.current >= 0) this.move(this.current);
+        if (command === "current") this.jump();
         cx.notify();
       }
     });
@@ -94,6 +94,7 @@ export default class Tasks extends View {
   update(data) {
     const oldIndex = this.at;
     const previous = this.rows[oldIndex]?.key;
+    const oldCount = this.actions().length;
     this.data = data;
     this.rows = rowsFor(data, this.filter);
     this.current = this.rows.findIndex(r => r.current);
@@ -101,11 +102,25 @@ export default class Tasks extends View {
     this.at = found >= 0 ? found : Math.max(0, Math.min(this.at, this.rows.length - 1));
     if (this.follow && this.current >= 0) this.at = this.current;
     if (this.rows[this.at]?.key !== this.expanded) this.expanded = null;
+    if (this.follow && this.actions().length && this.actions().length !== oldCount) this.reveal();
     if (this.follow && this.rows.length && (this.rows[this.at]?.key !== previous || found !== oldIndex)) this.reveal();
   }
 
+  actions() {
+    return this.data?.plans?.length ? [] : this.data?.turn?.events || [];
+  }
+
+  jump() {
+    if (this.current >= 0) this.move(this.current);
+    else if (this.actions().length) {
+      this.follow = true;
+      this.reveal();
+    }
+  }
+
   reveal() {
-    this.scroll.scroll_to_item(this.at % pageSize);
+    const count = this.actions().length;
+    this.scroll.scroll_to_item(count && this.graph ? count - 1 : this.at % pageSize);
   }
 
   move(index, expand = false) {
@@ -208,12 +223,31 @@ export default class Tasks extends View {
       case "p": this.togglePin(); break;
       case "v": this.paste(cx); break;
       case "r": this.sync(cx, true); break;
-      case "c": if (this.current >= 0) this.move(this.current); break;
+      case "c": this.jump(); break;
       case "escape": if (this.filterMenu) this.filterMenu = false; else this.hide(); break;
       default: return;
     }
     cx.stop_propagation();
     cx.notify();
+  }
+
+  card(t, node, mark, label, detail, ink, strong, colored, selected = false) {
+    const border = strong ? ink : selected ? t.accent : colored ? tint(t.surface, ink, 0.56) : t.border;
+    node.px(12).py(9).border_1().border_color(border)
+      .bg(colored ? tint(t.surface, ink, strong ? 0.13 : 0.09) : t.surface);
+    const meta = h_flex().items_center().gap(6).text_size(11).font_semibold().text_color(ink)
+      .child(mark).child(label.toUpperCase()).child("·").child(detail);
+    node.child(meta);
+    return meta;
+  }
+
+  connected(t, node, i, arrow) {
+    const box = v_flex().w_full().flex_shrink_0().child(node);
+    if (this.graph && arrow) {
+      box.child(h_flex().id("edge-" + i).h(23).w_full().items_center().justify_center()
+        .text_color(t.muted).text_size(17).child("↓"));
+    }
+    return box;
   }
 
   row(r, i, t) {
@@ -223,19 +257,13 @@ export default class Tasks extends View {
     const selected = i === this.at;
     const ink = current ? t.amber : step.status === "completed" ? t.mint : t.muted;
     const colored = current || step.status === "completed";
-    const box = v_flex().w_full().flex_shrink_0();
     const node = v_flex().id("task-" + i).gap(5).rounded(8).cursor_pointer()
       .accessibility_label(label + " · " + step.text)
       .on_click((_, cx) => { this.handle.focus(); this.move(i, true); cx.notify(); });
     if (this.graph) {
-      const border = current ? ink : selected ? t.accent : colored ? tint(t.surface, ink, 0.56) : t.border;
-      node.px(12).py(9).border_1().border_color(border)
-        .bg(colored ? tint(t.surface, ink, current ? 0.13 : 0.09) : t.surface)
-        .hover(s => s.border_color(t.accent));
-      const meta = h_flex().items_center().gap(6).text_size(11).font_semibold().text_color(ink)
-        .child(mark).child(label.toUpperCase()).child("·").child((index + 1) + " / " + count);
+      const meta = this.card(t, node, mark, label, (index + 1) + " / " + count, ink, current, colored, selected);
+      node.hover(s => s.border_color(t.accent));
       if (step.skills.length) meta.child("·").child(step.skills.length + (step.skills.length === 1 ? " skill" : " skills"));
-      node.child(meta);
     } else {
       node.px(7).py(6).bg(selected ? t.selected : t.surface).hover(s => s.bg(t.hover));
     }
@@ -252,12 +280,7 @@ export default class Tasks extends View {
       for (const text of step.skills.length ? step.skills : ["No linked skill reported"])
         node.child(div().text_color(step.skills.length ? t.mint : t.muted).text_size(12).child(text));
     }
-    box.child(node);
-    if (this.graph && index + 1 < count && (i + 1) % pageSize) {
-      box.child(h_flex().id("edge-" + i).h(23).w_full().items_center().justify_center()
-        .text_color(t.muted).text_size(17).child("↓"));
-    }
-    return box;
+    return this.connected(t, node, i, index + 1 < count && (i + 1) % pageSize);
   }
 
   progress(t, row) {
@@ -273,7 +296,7 @@ export default class Tasks extends View {
       .child(meter);
   }
 
-  activity(t, turn) {
+  turnHeader(t, turn) {
     const box = v_flex().gap(6).flex_shrink_0();
     if (!turn) return box;
     const color = turn.status === "Completed" ? t.mint : turn.status === "Working" ? t.amber : t.foreground;
@@ -284,15 +307,30 @@ export default class Tasks extends View {
     box.child(status);
     if (turn.tokens != null)
       box.child(div().text_size(12).text_color(t.muted).child("Last response · " + turn.tokens + " tokens"));
+    return box;
+  }
+
+  action(t, item, i, count, graph) {
+    const [name, result] = item.split(" · ");
+    const started = result === "Started";
+    const ink = result === "Completed" ? t.mint : started ? t.amber :
+      result === "Failed" ? t.blocked : t.muted;
+    if (!graph) return h_flex().items_center().gap(8).px(10).py(9).rounded(7).bg(t.desk)
+      .child(div().flex_1().child(name))
+      .child(div().text_size(12).text_color(ink).child(result));
+    const mark = { Started:"◉", Completed:"✓", Failed:"✕", Returned:"↩", Declined:"⊘", Cancelled:"−" };
+    const node = v_flex().gap(5).rounded(8).accessibility_label(item);
+    this.card(t, node, mark[result] || "○", result, i === count - 1 ? "Latest" : "Action " + (i + 1),
+      ink, started, ink !== t.muted);
+    const title = div().text_size(13).child(name);
+    node.child(started ? title.font_semibold() : title);
+    return this.connected(t, node, i, i + 1 < count);
+  }
+
+  activity(t, turn) {
+    const box = this.turnHeader(t, turn);
     if (turn.events.length) box.child(div().pt(8).text_size(11).font_semibold().text_color(t.muted).child("RECENT ACTIVITY"));
-    for (const item of turn.events) {
-      const [name, result] = item.split(" · ");
-      const ink = result === "Completed" ? t.mint : result === "Started" ? t.amber :
-        result === "Failed" ? t.blocked : t.muted;
-      box.child(h_flex().items_center().gap(8).px(10).py(9).rounded(7).bg(t.desk)
-        .child(div().flex_1().child(name))
-        .child(div().text_size(12).text_color(ink).child(result)));
-    }
+    turn.events.forEach((item, i) => box.child(this.action(t, item, i, turn.events.length, false)));
     return box;
   }
 
@@ -311,10 +349,12 @@ export default class Tasks extends View {
       .text_color(t.foreground).text_size(13).id("tasks").track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx));
     const hasPlans = !!data?.plans?.length;
+    const actions = this.actions();
+    const showViews = hasPlans || actions.length > 0;
     const session = data?.session || this.pin?.session;
     const pin = () => button("pin", this.pin ? "Unpin session" : "Pin session", () => this.togglePin(), !!this.pin);
     const title = bar().child(div().flex_1().font_semibold().text_size(17).child("Tasks"));
-    if (hasPlans) title
+    if (showViews) title
       .child(button("list", "List", () => { this.graph = false; this.reveal(); }, !this.graph))
       .child(button("graph", "Graph", () => { this.graph = true; this.reveal(); }, this.graph));
     else if (session) title.child(pin());
@@ -332,7 +372,8 @@ export default class Tasks extends View {
     if (hasPlans) controls.child(button("filter", this.filter + "  ▾", () => {
       this.filterMenu = !this.filterMenu;
     }, this.filterMenu, "Filter plans"));
-    if (hasPlans) panel.child(controls.child(div().flex_1()).child(pin()));
+    else if (actions.length) controls.child(div().font_semibold().child("Recent activity"));
+    if (showViews) panel.child(controls.child(div().flex_1()).child(pin()));
     if (hasPlans && this.filterMenu)
       panel.child(bar().children(filters.map(f => button(f, f, () => this.selectFilter(f), this.filter === f).px(4))));
     if (this.note) panel.child(div().text_color(t.blocked).child(this.note));
@@ -340,25 +381,35 @@ export default class Tasks extends View {
     const start = Math.floor(this.at / pageSize) * pageSize;
     const row = this.rows[this.at];
     if (row) panel.child(this.progress(t, row));
-    const list = v_flex().id("steps").flex_1().min_h(0).w_full().gap(this.graph && row ? 0 : 4)
+    else if (actions.length) panel.child(this.turnHeader(t, data.turn));
+    const canvas = this.graph && (row || actions.length);
+    const list = v_flex().id("steps").flex_1().min_h(0).w_full().gap(canvas ? 0 : 4)
       .overflow_y_scrollbar().track_scroll(this.scroll).on_scroll_wheel(() => { this.follow = false; });
     const state = this.t?.remote ? "Local terminals only." : this.t?.gone ? messages.disconnected :
       !id ? "Focus a terminal to see its tasks." : !data ? "Reading session…" : messages[data.state];
     if (row) {
       this.rows.slice(start, start + pageSize).forEach((r, i) => list.child(this.row(r, start + i, t)));
+    } else if (actions.length) {
+      // Arrows follow event order. The compact feed shows the newest action first.
+      const ordered = this.graph ? [...actions].reverse() : actions;
+      ordered.forEach((item, i) => list.child(this.action(t, item, i, actions.length, this.graph)));
     } else {
       if (data?.turn) list.child(this.activity(t, data.turn));
       if (state) list.child(div().text_color(t.muted).child(state));
       const reason = data?.reason || (!state && (this.filter === "Active" ? "No active tasks." : "No matching plans reported."));
       if (reason) list.child(div().pt(8).text_size(12).text_color(t.muted).child(reason));
     }
-    if (this.graph && row) {
+    if (canvas) {
       panel.child(v_flex().relative().flex_1().min_h(0).rounded(9).overflow_hidden()
         .bg(t.desk).border_1().border_color(t.border)
         .child(svg("mods/tasks/dots.svg").absolute().top(0).left(0).w(896).h(1280).text_color(t.foreground).opacity(0.15))
         .child(list.p(12)));
     } else panel.child(list);
 
+    if (actions.length && data.reason)
+      panel.child(div().text_size(12).text_color(t.muted).child(data.reason));
+    if (actions.length && this.graph)
+      panel.child(button("latest", "Go to latest action", () => this.jump()));
     const navigation = bar();
     if (this.current >= 0 && (this.graph || !this.follow))
       navigation.child(button("current", this.rows.length > pageSize ? "Current" : "Go to current task",

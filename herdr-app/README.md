@@ -23,7 +23,7 @@ Graph opens by default. The progress meter counts completed steps in the selecte
 
 Each page contains at most 50 steps. Scrolling with the wheel pauses automatic tracking. Select **Go to current task** to resume. History filters cover only plans returned by the CLI. The interface cannot infer support for older plans from an empty array.
 
-Expand **Session activity** below a checklist to see the Codex turn, latest event time, recent actions and reported skills. When no checklist is visible, turn activity appears directly in the panel. The right panel can show a failed command while the turn is still working.
+Expand **Session activity** below a checklist to see the Codex turn, latest event time, recent actions and reported skills. When Codex reports actions without a checklist, Graph connects the last five actions in chronological order. The latest action appears at the bottom. Use **Go to latest action** or C to follow it. List puts the newest action first. Only checklists have a completion meter. The right panel can show a failed command while the turn is still working.
 
 Focus, turn and status changes trigger reads. A visible panel checks again 800 ms after each read during a working turn. If Herdr has no status, a working Codex turn also triggers this timer. Covering the window pauses the timer and keeps the selected snapshot. Idle terminals rely on Herdr events or manual refresh. The mod stores no files or shared settings. Herdr can retain a hidden view in memory when toggled externally. Closing with × or Esc clears the view immediately.
 

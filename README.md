@@ -45,10 +45,10 @@ Close Tasks panes and switch back to the original desktop layout before removal.
 Focus a local Codex terminal or pin its session ID. Herdr Tasks reads the current turn, including when you open the panel mid-turn. No extra server, hook or planning flag is required for activity. If automatic matching is ambiguous, select the session explicitly.
 
 - **Turn** shows the execution state. A completed turn can still have an unfinished checklist.
-- **Recent activity** shows up to five reported actions, newest first. “Returned” means the tool responded. Only an explicit status establishes success or failure. The feed omits commands, paths, arguments and output. **Latest** shows the local time of the newest displayed action when Codex timestamps it.
+- **Recent activity** shows up to five reported actions. Graph connects them in time order. List and the TUI put the newest action first. “Returned” means the tool responded. Only an explicit status establishes success or failure. The feed omits commands, paths, arguments and output. **Latest** shows the local time of the newest displayed action when Codex timestamps it.
 - **Last response** shows the latest reported token count for a single response, when available. It is neither a session total nor a progress estimate.
 
-Filters apply to checklists. The desktop opens in Graph with a progress bar, connected steps and a **Go to current task** button. Select List for compact rows. Expand **Session activity** for recent actions. In the TUI, press Enter for recent activity when a checklist fills the pane. If Codex publishes no checklist, the activity stays visible and the list and graph stay empty.
+Filters apply to checklists. With a checklist the desktop opens in Graph with a progress bar, connected steps and a **Go to current task** button. Select List for compact rows. Expand **Session activity** for recent actions. In the TUI, press Enter for recent activity when a checklist fills the pane. When Codex publishes actions without a checklist, the desktop shows those actions in Graph or List. **Go to latest action** follows the newest event. Progress percentages require a checklist.
 
 ## Read a plan
 

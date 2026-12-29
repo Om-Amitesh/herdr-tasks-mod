@@ -10,7 +10,7 @@ For Codex without a plan, run `node tests/protocol/codex.mjs --activity`. Open b
 
 ## Tasks panel verification
 
-The 58-test suite passed in the checkout and the extracted npm package on macOS. A synthetic six-step checklist rendered with two completed steps in the desktop graph, compact list and TUI. A separate synthetic Codex session displayed recent actions and a local timestamp without a progress meter. The desktop checks covered both themes and widths of 260 and 340 px.
+The 59-test suite passed in the checkout and the extracted npm package on macOS. A synthetic six-step checklist rendered with two completed steps in the desktop graph, compact list and TUI. A separate synthetic Codex session displayed a connected graph of recent actions and a local timestamp without a progress meter. The compact list put the latest action first. The desktop checks covered both themes and widths of 260 and 340 px.
 
 ## Earlier preview evidence
 
