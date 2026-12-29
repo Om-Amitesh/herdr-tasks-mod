@@ -4,10 +4,18 @@ The native GPUI mod targets Herdr App 0.1.21 and Node 20. It follows the local t
 
 ## Installer contract
 
-1. Use the Herdr App home from `HERDR_APP_HOME` or `~/.config/herdr-app`. Install only `main.js`, `model.js` and `mod.json` from `herdr-app/tasks/` into `mods/tasks/`. Substitute the quoted literal `"__TASKS_ROOT__"` in main.js with `JSON.stringify(absoluteRoot)`. The root contains `bin/tasks.mjs`, the adapters and core. Herdr must find Node 20 and hc on its PATH.
+1. Use the Herdr App home from `HERDR_APP_HOME` or `~/.config/herdr-app`. Install only `main.js`, `model.js` and `mod.json` from `herdr-app/tasks/` into `mods/tasks/`. Copy `main.js` and `mod.json` from `herdr-app/tasks-toggle/` into `mods/tasks-toggle/`. Substitute the quoted literal `"__TASKS_ROOT__"` in the panel’s main.js with `JSON.stringify(absoluteRoot)`. The root contains `bin/tasks.mjs`, the adapters and core. Herdr must find Node 20 and hc on its PATH.
 2. Import `withPanel` from `herdr-app/layout.mjs` and pass a parsed copy of `layouts/main.json`. Write the result as a new personal layout such as `layouts/tasks.json`. Keep the shipped layout intact. The helper appends a hidden right block with an initial width of 340 px and a draggable range of 260–900 px. It preserves existing options and detects ID collisions.
-3. Switch to that layout in Herdr or run `herdr-app do layout.switch '{"name":"tasks"}'` for the example above. Find **Tasks: Toggle panel** in the palette. The equivalent command is `herdr-app do layout.toggle '{"id":"tasks"}'`. An optional global binding in keys.json is `"ctrl-alt-t": {"command":"layout.toggle","args":{"id":"tasks"}}`. Avoid replacing an existing binding.
+3. Switch to that layout in Herdr or run `herdr-app do layout.switch '{"name":"tasks"}'` for the example above. Click **Tasks** at the right of the tabs or choose **Tasks: Toggle panel** in the palette. The equivalent command is `herdr-app do layout.toggle '{"id":"tasks"}'`. An optional global binding in keys.json is `"ctrl-alt-t": {"command":"layout.toggle","args":{"id":"tasks"}}`. Avoid replacing an existing binding.
 4. Before removal switch to another layout. Remove only the installer-owned files and retain personal edits.
+
+## Personal layouts
+
+The installer updates an unchanged generated layout on reinstall. It leaves edited layouts and other layout names alone. To add the button to a personal layout that already has a top-level `tasks` panel, add the following entry to the root `floating` array, keeping any existing entries. This places the toggle on the right edge. Remove the entry before uninstalling.
+
+```json
+{ "id": "tasks-toggle", "content": { "mod": "tasks-toggle" }, "edge": "right", "align": "center" }
+```
 
 ## Controls
 
@@ -19,6 +27,6 @@ Focus, turn and status changes trigger reads. A visible panel checks again 800 m
 
 ## Checks
 
-Run `node --test herdr-app/tasks.test.mjs` from the repository root. The offline suite records GPUI calls and simulates host events. Run `herdr-app check herdr-app/tasks` for a native render with sample steps. The checker generates local type declarations and editor settings. It skips the CLI.
+Run `node --test herdr-app/tasks.test.mjs` from the repository root. The offline suite records GPUI calls and simulates host events. Run `herdr-app check herdr-app/tasks-toggle` for the button and `herdr-app check herdr-app/tasks` for a native render with sample steps. The checker generates local type declarations and editor settings. It skips the CLI.
 
 In a live personal layout, verify a turn in each harness, switch between terminals sharing a folder, pin and unpin, then close during a read. Check that the graph stays readable at both width limits in light and dark themes. Verify that keyboard selection survives a refresh and scrolling away pauses tracking. Check `herdr-app status` for errors.

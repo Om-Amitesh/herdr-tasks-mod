@@ -23,7 +23,9 @@ Use Node.js 20.11+ and the SQLite CLI with JSON support. Install at least one ha
 
 This detects the desktop layout and the Herdr TUI executable. Use `./install.sh --app` or `./install.sh --tui` to add just one client. Re-run to update the installed clients. The installer writes a small runtime and an ownership receipt under `$XDG_DATA_HOME/herdr-tasks` (default `~/.local/share/herdr-tasks`). It leaves shipped layouts and key bindings alone.
 
-**Herdr App 0.1.21** requires hc. Switch to the new personal layout, then choose **Tasks: Toggle panel** from the palette.
+**Herdr App 0.1.21** requires hc. Switch to the **tasks** layout, then click **Tasks** at the right end of the tab strip to open or close the panel. The panel starts hidden. Layouts without a supported tab strip get a floating button on the right edge. The palette command **Tasks: Toggle panel** still works.
+
+If you installed an earlier version, run `./install.sh --app` again and switch back to **tasks**. The installer preserves [personal layout edits](herdr-app/README.md#personal-layouts). You can also open the panel from a terminal while it is hidden.
 
 ```sh
 herdr-app do layout.switch '{"name":"tasks"}'

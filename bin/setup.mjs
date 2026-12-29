@@ -24,7 +24,7 @@ const pluginCommand = (...args) => {
 const common = ['bin/tasks.mjs','core/sessions/terminal.mjs','core/tasks/view.mjs','core/activity/skills.mjs',
   'adapters/codex/index.mjs','adapters/opencode/index.mjs','LICENSE'];
 const tuiFiles = ['herdr-plugin.toml','tasks/host.mjs','tasks/view.mjs','tasks/open.mjs','tasks/pane.mjs'];
-const desktopFiles = ['main.js','model.js','mod.json'];
+const desktopFiles = ['tasks/main.js','tasks/model.js','tasks/mod.json','tasks-toggle/main.js','tasks-toggle/mod.json'];
 
 function write(path, text) {
   mkdirSync(dirname(path),{recursive:true});
@@ -50,7 +50,7 @@ function setup() {
   for (const file of common) add(file,join(root,file));
   if (desktop) {
     for (const file of desktopFiles)
-      add('herdr-app/tasks/'+file,join(app,'mods/tasks',file),s=>s.replace('"__TASKS_ROOT__"',()=>JSON.stringify(root)));
+      add('herdr-app/'+file,join(app,'mods',file),s=>s.replace('"__TASKS_ROOT__"',()=>JSON.stringify(root)));
     add(join(app,'layouts/main.json'),layout,s=>JSON.stringify(withPanel(JSON.parse(s)),null,2)+'\n');
   }
   if (tui) for (const file of tuiFiles)
@@ -64,7 +64,7 @@ function setup() {
     const content = read(path);
     if (hash(content) !== previous.hashes[path]) {
       if (path !== layout) throw Error('Modified file, stopping: '+path);
-      console.log('Preserving personal layout edits.');
+      console.log('Preserving personal layout edits. If the Tasks button is missing, see herdr-app/README.md.');
       files.delete(path);
     }
     old.set(path,content);
@@ -84,7 +84,7 @@ function setup() {
       'adapters/codex','adapters/opencode','adapters','bin','']) {
       try { rmdirSync(join(root,dir)); } catch (e) { if (!['ENOTEMPTY','ENOENT'].includes(e.code)) throw e; }
     }
-    if (desktop) try { rmdirSync(join(app,'mods/tasks')); } catch (e) { if (!['ENOTEMPTY','ENOENT'].includes(e.code)) throw e; }
+    if (desktop) for (const mod of ['tasks','tasks-toggle']) try { rmdirSync(join(app,'mods',mod)); } catch (e) { if (!['ENOTEMPTY','ENOENT'].includes(e.code)) throw e; }
     return console.log('Removed managed files. Personal settings were preserved.');
   }
   const changed = [];
@@ -103,7 +103,7 @@ function setup() {
     throw error;
   }
   console.log('Installed Herdr Tasks in '+root);
-  if (desktop) console.log('Switch to the tasks layout (herdr-app do layout.switch --name tasks), then use Tasks: Toggle panel.');
+  if (desktop) console.log('Switch to the tasks layout (herdr-app do layout.switch --name tasks), then click Tasks on the right.');
   if (tui) console.log('Open using herdr plugin action invoke herdr.tasks.open');
   for (const name of ['codex','opencode']) if (!available(name)) console.log(name+' not on PATH. Its adapter will remain available.');
 }

@@ -169,3 +169,60 @@ test("1k ordered graph, narrow labels, expansion, paging and manual scroll", asy
   h.key("c");
   assert.equal(h.view.at, 810);
 });
+
+test("Tasks button stays beside the tab strip when the panel is hidden", () => {
+  const tabs = { id: "tabs", type: "block", size: { px: 46 }, window_drag: true, content: { mod: "sheet-tabs" } };
+  const main = { type: "row", children: [{ type: "column", children: [tabs] }] };
+  const output = withPanel(main);
+  const bar = output.children[0].children[0];
+  assert.equal(bar.type, "row");
+  assert.equal(bar.size.px, 46);
+  assert.equal(bar.children[0].window_drag, true);
+  assert.equal(bar.children[0].size, undefined);
+  assert.equal(bar.children[1].content.mod, "tasks-toggle");
+  assert.equal(output.children.at(-1).hidden, true);
+  assert.deepEqual(withPanel(output), output);
+  assert.equal(tabs.size.px, 46);
+});
+
+test("layouts without tabs keep existing floats and get one right-edge toggle", () => {
+  const original = { type: "row", children: [], floating: [{ id: "other" }] };
+  const output = withPanel(original);
+  assert.equal(output.floating[1].edge, "right");
+  assert.equal(output.floating[1].content.mod, "tasks-toggle");
+  assert.deepEqual(withPanel(output), output);
+  assert.throws(() => withPanel({ type: "row", children: [{ id: "tasks-toggle" }] }), /tasks-toggle/);
+});
+
+test("the toggle reads current visibility and uses the palette command in both directions", () => {
+  const source = readFileSync(new URL("./tasks-toggle/main.js", import.meta.url), "utf8")
+    .replace(/^import .*;$/gm, "").replace("export default class", "return class");
+  const panel = { id: "tasks", hidden: true };
+  const calls = [];
+  const builder = () => new Proxy({}, { get: (_, key) => function (...args) {
+    calls.push([key, ...args]);
+    return this;
+  } });
+  const api = {
+    View: class {}, h_flex: builder, placement: () => null, theme: () => ({ selected: "selected" }),
+    layout: () => ({ children: [panel] }),
+    run(command, args) {
+      assert.equal(command, "layout.toggle");
+      assert.deepEqual(args, { id: "tasks" });
+      panel.hidden = !panel.hidden;
+    }
+  };
+  const Toggle = Function(...Object.keys(api), source)(...Object.values(api));
+  const button = new Toggle();
+  for (const label of ["Show Tasks", "Hide Tasks"]) {
+    calls.length = 0;
+    button.render();
+    assert.ok(calls.some(([key, text]) => key === "accessibility_label" && text === label));
+    assert.ok(calls.some(([key]) => key === "items_end"));
+    assert.deepEqual(calls.filter(([key]) => key === "h").map(([, h]) => h).sort(), [28, 35]);
+    assert.ok(calls.some(([key, r]) => key === "rounded" && r === 7));
+    assert.deepEqual(calls.filter(([key]) => key === "bg"), panel.hidden ? [] : [["bg", "selected"]]);
+    calls.find(([key]) => key === "on_click")[1]();
+  }
+  assert.equal(panel.hidden, true);
+});
