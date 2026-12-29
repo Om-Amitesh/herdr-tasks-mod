@@ -1,0 +1,58 @@
+# Herdr Tasks
+
+See a running Codex or OpenCode checklist alongside your terminal. Follow focus, pin a session, and switch between a list and a connected graph. This is a local preview. Both native clients were exercised on macOS. Linux coverage is limited to the offline suite.
+
+![Herdr Tasks graph in a right panel beside Codex](docs/images/desktop-graph.png)
+
+The desktop screenshots use a real Codex CLI and synthetic local responses. [View the compact list in a light theme](docs/images/desktop-list.png).
+
+**Check your harness first.** A session can be working without publishing a checklist. Herdr Tasks never asks an agent to make a plan or changes its configuration.
+
+| Source | What the panel can read |
+| --- | --- |
+| Codex CLI 0.180.0 | Successful `update_plan` calls in the current turn. In a fresh test profile the tool required `codex -c tools.update_plan.enabled=true`. This setting applies to that launch. Tool availability and actual use vary by model. |
+| OpenCode 2.5.1 | Completed experimental `todowrite` calls. The tool is disabled by default. See [protocol limits](adapters/opencode/README.md). |
+
+## Install from a checkout
+
+Use Node.js 20.11+ and the SQLite CLI with JSON support. Install at least one harness and one client. Start Herdr App once to create its main layout. Make sure the client can find the tools on PATH. Optional `lsof` improves session matching for standalone Codex. No npm packages or model keys are required by the mod.
+
+```sh
+./install.sh
+```
+
+This detects the desktop layout and the Herdr TUI executable. Use `./install.sh --app` or `./install.sh --tui` to add just one client. Re-run to update the installed clients. The installer writes a small runtime and an ownership receipt under `$XDG_DATA_HOME/herdr-tasks` (default `~/.local/share/herdr-tasks`). It leaves shipped layouts and key bindings alone.
+
+**Herdr App 0.1.21** requires hc. Switch to the new personal layout, then choose **Tasks: Toggle panel** from the palette.
+
+```sh
+herdr-app do layout.switch '{"name":"tasks"}'
+herdr-app do layout.toggle '{"id":"tasks"}'
+```
+
+**Herdr TUI 0.9.5** supports a right split. Run this inside a Herdr workspace.
+
+```sh
+herdr plugin action invoke herdr.tasks.open
+```
+
+Close Tasks panes and switch back to the original desktop layout before removal. Keep the TUI server running for unlinking. From this checkout run `./uninstall.sh`. Modified personal layouts are preserved. If you edit installed code, back up your changes and restore the installed version before upgrading or uninstalling.
+
+## Read a plan
+
+The default Active filter includes waiting plans. F cycles through Finished, Interrupted and All. G changes views, arrows move between steps, Enter expands details, C returns to current, R refreshes, and P pins or unpins. Desktop also supports clicking nodes. A connector shows order only. The Interrupted filter also includes incomplete turns. A turn that ends with unfinished steps is labeled Incomplete and preserves those steps.
+
+If automatic matching fails, copy a session ID and use **Paste ID** on desktop or press S and enter it in the terminal. Explicit IDs are preferable when titles collide. The panel only reads local sessions. The CLI can check a known ID without opening the UI.
+
+```sh
+node bin/tasks.mjs read --terminal t7
+node bin/tasks.mjs read --source codex --session "$CODEX_THREAD_ID"
+```
+
+Replace the example terminal address with one from `hc ls --table`. Never post raw output from a private session. The panel reads bounded harness data in memory and keeps no task files. A skill belongs under **Session activity** unless the harness provides a reliable step link. Neither tested harness currently guarantees that link. No history is reconstructed after restart.
+
+## Development
+
+Run `npm test` from the checkout. See [architecture](docs/architecture.md), [testing](docs/testing.md), [desktop controls](herdr-app/README.md), [TUI controls](herdr-tui/README.md), [contribution rules](CONTRIBUTING.md) and [security reporting](SECURITY.md).
+
+[MIT license](LICENSE)

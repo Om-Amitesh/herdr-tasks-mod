@@ -1,0 +1,84 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { View } from './view.mjs'
+
+const step = (text, status = 'pending', skills = []) => ({ text, status, skills })
+const plan = (outcome, steps = [step(outcome)]) => ({ id: outcome, outcome, steps })
+const ready = (...plans) => ({ source: 'codex', session: 'one', state: 'ready', plans, skills: [] })
+const screen = (view, width = 64, height = 18) => view.render(width, height, 'w1:p3', false).join('\n')
+
+test('filter outcomes without replacing step status', () => {
+  const v = new View()
+  const outcomes = ['active', 'waiting', 'finished', 'interrupted', 'cancelled', 'failed']
+  v.update(ready(...outcomes.map(outcome => plan(outcome, [step(outcome, 'inProgress')]))))
+  for (const group of [outcomes.slice(0, 2), ['finished'], outcomes.slice(3), outcomes]) {
+    assert.deepEqual(v.rows.map(row => row.plan.outcome), group)
+    assert.equal(screen(v).match(/◉/g).length, group.length)
+    v.key('f')
+  }
+  v.update(ready(plan('finished')))
+  assert.match(screen(v), /No active tasks/)
+  v.key('f')
+  assert.match(screen(v), /Finished · 0\/1/)
+})
+
+test('compact graph, explicit cancellation, and completed steps in an active plan', () => {
+  const v = new View()
+  v.update(ready(plan('waiting', [step('a', 'completed'), step('b', 'inProgress'), step('c', 'cancelled'), step('d')])))
+  assert.match(screen(v), /Waiting · 1\/4/)
+  assert.doesNotMatch(screen(v), /─/)
+  v.key('g')
+  assert.match(screen(v), /┌─✓ a\n› ├─◉ b\n  ├─− c\n  └─○ d/)
+  v.key('down')
+  v.key('return')
+  assert.match(screen(v), /− Cancelled/)
+})
+
+test('activity is scoped, sanitized, and accessible through details', () => {
+  const v = new View()
+  const data = ready(plan('active', [step('safe\x1b[2J\nline', 'pending',
+    [{ name: 'check', action: 'invoked', arguments: 'secret' }]), step('next')]))
+  data.skills = [{ name: 'guide', action: 'loaded' }]
+  v.update(data)
+  v.key('return')
+  assert.match(screen(v), /Task skills\ncheck · invoked\n\nSession activity\nguide · loaded/)
+  assert.doesNotMatch(screen(v), /secret|\x1b|\nline/)
+  v.key('escape')
+  v.key('j')
+  v.key('return')
+  assert.match(screen(v), /No linked skill reported/)
+  assert.doesNotMatch(screen(v), /check/)
+})
+
+test('track current, pause across reorder, scroll long labels, then resume', () => {
+  const v = new View()
+  const steps = Array.from({ length: 1000 }, (_, i) => step(String(i)))
+  steps[800] = step('now', 'inProgress')
+  steps[0] = step('漢'.repeat(180) + 'tail')
+  v.update(ready(plan('active', steps)))
+  assert.match(screen(v, 22, 8), /› ◉ now/)
+  v.key('home')
+  v.update(ready(plan('active', [...steps].reverse())))
+  assert.equal(v.index, 999)
+  v.key('return')
+  screen(v, 22, 9)
+  v.key('end')
+  v.key('pageup')
+  assert.match(screen(v, 22, 9), /tail/)
+  v.key('c')
+  assert.match(screen(v, 22, 9), /› ◉ now/)
+  v.key('home')
+  v.update({ ...ready(plan('active', steps)), session: 'two' })
+  assert.equal(v.index, 800)
+})
+
+test('empty states discard prior tasks and expose adapter reasons', () => {
+  const v = new View()
+  for (const [state, message] of [['disconnected', 'Disconnected'], ['waiting', 'Waiting for plan updates'], ['unsupported', 'Unsupported source']]) {
+    v.update(ready(plan('active', [step('private')])))
+    v.update({ state, reason: 'Try again' })
+    assert.ok(screen(v).includes(message))
+    assert.match(screen(v), /Try again/)
+    assert.doesNotMatch(screen(v), /private/)
+  }
+})

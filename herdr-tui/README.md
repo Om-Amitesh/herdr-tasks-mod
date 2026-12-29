@@ -1,0 +1,59 @@
+# Tasks for Herdr TUI
+
+Tested with Herdr 0.9.5 (socket protocol 22) and Node 20.11.0. The plugin uses a normal resizable split. It starts only when opened. Node and the shared CLI's SQLite dependency must be on the Herdr server's PATH.
+
+## Installation
+
+Use the project installer. For manual packaging, stage the following plugin files together in a permanent directory.
+
+- `herdr-plugin.toml`
+- `tasks/open.mjs`, `tasks/pane.mjs`, `tasks/host.mjs`, `tasks/view.mjs`
+
+Replace `__TASKS_ROOT__` inside the quoted TOML argument with the TOML-escaped absolute path of the installed project containing `bin/tasks.mjs`, `adapters/` and `core/`. Keep the project and staged plugin in place. Linking registers a local plugin for the user across sessions. Review the files before linking.
+
+```sh
+herdr plugin link /absolute/path/to/staged/herdr-tui
+herdr plugin action invoke herdr.tasks.open
+```
+
+The **Open Tasks** workspace action runs the equivalent of this command.
+
+```sh
+herdr plugin pane open --plugin herdr.tasks --entrypoint tasks --direction right
+```
+
+For a shortcut, choose a free key in Herdr's config.toml and reload the config with `herdr server reload-config`. See [Herdr's plugin documentation](https://herdr.dev/tui/docs/plugins/).
+
+```toml
+[[keys.command]]
+key = "prefix+l"
+type = "plugin_action"
+command = "herdr.tasks.open"
+description = "Open Tasks"
+```
+
+Close open Tasks panes before upgrading or removing the plugin. To unregister it, run `herdr plugin unlink herdr.tasks`.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ or k j | Select a step or scroll its details |
+| Home, End, Page Up, Page Down | Jump or page through the view |
+| Enter, Esc | Toggle details or leave details |
+| c | Resume following the current step |
+| f | Cycle Active, Finished, Interrupted and All |
+| g | Switch between list and ordered graph |
+| [ or ] | Select and pin the previous or next terminal |
+| s | Enter a session ID on the selected terminal, then Enter to pin or Esc to cancel |
+| p | Pin or resume following the last focused terminal |
+| r | Refresh the selected terminal |
+| q or Ctrl+C | Close Tasks |
+
+The first header line shows the Herdr pane and available session identity. For manual selection use a Codex UUID or OpenCode `ses_…` ID. Filters operate on the plans currently returned by the CLI. An empty filter does not establish that the session has no older history. The graph follows reported order. Enter shows linked skills separately from session activity.
+
+The pane reads Herdr's launch context and listens to focus, lifecycle and status events on the local socket. It resolves the terminal ID, foreground PID and available session metadata before invoking the CLI. It refreshes after events and 750 ms after a read while Herdr reports working. If a harness changes without emitting a Herdr event while idle, press r. The plugin keeps its selection and display in memory until the pane exits.
+
+## Verification
+
+Run `node --test herdr-tui/tasks/*.test.mjs` from the project root. For a native smoke test open Tasks next to a local agent, verify the pane ID, enter a known session ID, then switch focus between two terminals. Check pinning, unpinning, graph selection, detail scrolling, refresh and exit. Test each harness separately. Synthetic records verify rendering and CLI integration independently of live harness telemetry.

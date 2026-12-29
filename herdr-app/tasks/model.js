@@ -1,0 +1,78 @@
+export const filters = ["Active", "Finished", "Interrupted", "All"];
+export const pageSize = 50;
+export const outcomes = {
+  active: "Active", waiting: "Waiting", finished: "✓ Finished",
+  incomplete: "Incomplete", interrupted: "⊘ Interrupted", cancelled: "− Cancelled", failed: "✕ Failed",
+};
+export const statuses = {
+  cancelled: ["−", "Cancelled", "dim"],
+  pending: ["○", "To do", "muted"],
+  inProgress: ["◉", "In progress", "working"],
+  completed: ["✓", "Completed", "done"],
+};
+
+export function target(focus, all, pin) {
+  const id = pin?.id ?? focus?.shown ?? focus?.terminal;
+  if (!id) return null;
+  const term = all.find(t => t.address === id);
+  const source = pin?.source || [term?.program?.key, term?.report?.app, term?.agent]
+    .find(key => key === "codex" || key === "opencode");
+  const pid = term?.foreground?.pid || term?.pid;
+  return { id, source, pid, session: pin?.session, status: term?.status, turn: term?.turn,
+    remote: id.includes("/"), gone: !term || term.state === "finished" };
+}
+
+export function args(root, t) {
+  const result = [root + "/bin/tasks.mjs", "read", "--terminal", t.id];
+  if (Number.isSafeInteger(t.pid) && t.pid > 0) result.push("--pid", String(t.pid));
+  if (t.source === "codex" || t.source === "opencode") result.push("--source", t.source);
+  if (t.status === "blocked") result.push("--status", "blocked");
+  if (t.session) result.push("--session", t.session);
+  return result;
+}
+
+function skills(items) {
+  return (Array.isArray(items) ? items : []).slice(0, 32)
+    .filter(s => typeof s?.name === "string" && ["loaded", "invoked"].includes(s.action))
+    .map(s => s.name.slice(0, 120) + " · " + s.action.slice(0, 40));
+}
+
+export function decode(result, t) {
+  if (result.code !== 0) throw Error("Read failed");
+  const data = JSON.parse(result.stdout);
+  if (!["ready", "waiting", "unsupported", "disconnected"].includes(data?.state) ||
+      (t.session && data.session && data.session !== t.session) ||
+      (t.source && data.source && data.source !== t.source))
+    throw Error("Unexpected response");
+  const plans = [];
+  for (const p of (data.plans ?? []).slice(0, 100)) {
+    if (!Object.hasOwn(outcomes, p.outcome) || !Array.isArray(p.steps)) continue;
+    const steps = p.steps.map(s => {
+      if (!Object.hasOwn(statuses, s.status) || typeof s.text !== "string") throw Error("Bad step");
+      return { text: s.text, status: s.status, skills: skills(s.skills) };
+    });
+    plans.push({ id: p.id, outcome: p.outcome, steps });
+  }
+  return { source: data.source, session: data.session, state: data.state,
+    reason: typeof data.reason === "string" ? data.reason.slice(0, 300) : "",
+    plans, skills: skills(data.skills) };
+}
+
+export function rowsFor(data, filter) {
+  const rows = [];
+  for (const plan of data?.plans ?? []) {
+    const live = ["active", "waiting"].includes(plan.outcome);
+    const group = live ? "Active" : plan.outcome === "finished" ? "Finished" : "Interrupted";
+    if (filter !== "All" && filter !== group) continue;
+    const done = plan.steps.filter(s => s.status === "completed").length;
+    const seen = new Map();
+    plan.steps.forEach((step, index) => {
+      const occurrence = seen.get(step.text) || 0;
+      seen.set(step.text, occurrence + 1);
+      rows.push({ step, index, count: plan.steps.length, done, outcome: plan.outcome,
+        key: JSON.stringify([plan.id, step.text, occurrence]),
+        current: live && step.status === "inProgress" });
+    });
+  }
+  return rows;
+}

@@ -1,0 +1,11 @@
+.DS_Store
+node_modules/
+.archify/
+coverage/
+*.log
+.env*
+
+.probe/
+herdr-app/probe/
+herdr-app/tasks/gpui-kit.d.ts
+herdr-app/tasks/jsconfig.json

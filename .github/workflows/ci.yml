@@ -1,0 +1,70 @@
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: [20, 22]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Check SQLite CLI
+        run: |
+          if ! command -v sqlite3 && [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update
+            sudo apt-get install -y sqlite3
+          fi
+          sqlite3 --version
+      - run: npm test
+      - run: node .github/check-docs.mjs
+
+  evidence:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: project
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: tt-a1i/archify
+          ref: e34325a0509413d9e69b4c7a51ad7d79e6f28ab8 # v3.5.0
+          path: tools
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check current PR revisions and evidence
+        working-directory: project
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git show "$BASE:.github/pr-evidence.mjs" > "$RUNNER_TEMP/verify.mjs"
+          node ../tools/archify-pr/bin/archify-pr.mjs pr preflight --repo-root . --base "$BASE" --head "$HEAD_SHA" --json > "$RUNNER_TEMP/preflight.json"
+          node "$RUNNER_TEMP/verify.mjs" "$RUNNER_TEMP/preflight.json"

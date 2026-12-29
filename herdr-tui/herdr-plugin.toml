@@ -1,0 +1,18 @@
+id = "herdr.tasks"
+name = "Herdr Tasks"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+description = "Read-only task plans for Codex and OpenCode"
+platforms = ["macos", "linux"]
+
+[[panes]]
+id = "tasks"
+title = "Tasks"
+placement = "split"
+command = ["node", "tasks/pane.mjs", "__TASKS_ROOT__"]
+
+[[actions]]
+id = "open"
+title = "Open Tasks"
+contexts = ["workspace"]
+command = ["node", "tasks/open.mjs"]

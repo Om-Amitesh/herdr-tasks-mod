@@ -1,0 +1,26 @@
+{
+  "place": "none",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Tasks: Toggle panel",
+      "command": "layout.toggle",
+      "args": {
+        "id": "tasks"
+      },
+      "words": "plans checklist"
+    },
+    {
+      "title": "Tasks: Show graph",
+      "command": "tasks.graph"
+    },
+    {
+      "title": "Tasks: Show list",
+      "command": "tasks.list"
+    },
+    {
+      "title": "Tasks: Go to current task",
+      "command": "tasks.current"
+    }
+  ]
+}

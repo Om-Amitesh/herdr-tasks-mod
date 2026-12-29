@@ -1,0 +1,171 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { withPanel } from "./layout.mjs";
+import * as model from "./tasks/model.js";
+
+const step = (text, status = "pending") => ({ text, status, skills: [] });
+const plan = (outcome, steps = [step(outcome)]) => ({ id: outcome, outcome, steps });
+const ready = (plans, session = "s1") => ({ source: "codex", state: "ready", session, plans, skills: [] });
+const reply = data => ({ code: 0, stdout: JSON.stringify(data) });
+
+// Exercise the actual View with an in-memory GPUI builder that records calls.
+const code = readFileSync(new URL("./tasks/main.js", import.meta.url), "utf8")
+  .replace(/^import .*;$/gm, "").replace("export default class", "return class");
+function harness() {
+  const env = { focus: { terminal: "t1" }, hidden: false, calls: [], sleeps: [], draws: [],
+    terms: ["t1", "t2"].map(address => ({ address, status: "idle", pid: 42, program: { key: "codex" } })) };
+  function builder() {
+    const calls = [];
+    env.draws.push(calls);
+    return new Proxy({}, { get: (_, key) => function (...args) {
+      calls.push([key, ...args]);
+      return this;
+    } });
+  }
+  const api = {
+    ...model, View: class {}, div: builder, h_flex: builder, v_flex: builder,
+    ScrollHandle: { new: () => ({ scroll_to_item(i) { env.scroll = i; } }) },
+    checking: () => false, nextCommand: () => new Promise(() => {}),
+    focused: () => env.focus, terminals: () => env.terms, theme: () => ({}),
+    layout: () => ({ children: [{ id: "tasks", hidden: env.hidden }] }),
+    window: () => ({ visible: true }), run: () => {},
+    exec: (name, args) => new Promise(resolve => env.calls.push({ name, args, resolve })),
+  };
+  const Tasks = Function(...Object.keys(api), code)(...Object.values(api));
+  const cx = { notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }),
+    read_from_clipboard: () => env.clipboard, spawn: fn => fn(cx),
+    sleep: ms => new Promise(resolve => env.sleeps.push({ ms, resolve })) };
+  const view = new Tasks();
+  view.init({}, cx);
+  return Object.assign(env, { view, cx, render() { env.draws = []; view.render(cx); },
+    key(key) { view.key({ key }, cx); } });
+}
+
+test("personal layout retains options and creates one hidden right panel", () => {
+  const original = { type: "row", children: [{ id: "a" }], options: { x: {} } };
+  const output = withPanel(original);
+  assert.equal(original.children.length, 1);
+  assert.deepEqual(output.options, original.options);
+  assert.deepEqual(output.children.at(-1), { id: "tasks", type: "block", hidden: true,
+    size: { px: 340 }, min: 260, max: 900, content: { mod: "tasks" } });
+  assert.deepEqual(withPanel(output), output);
+  assert.throws(() => withPanel({ type: "row", children: [{ id: "tasks" }] }));
+  const mod = JSON.parse(readFileSync(new URL("./tasks/mod.json", import.meta.url)));
+  assert.equal(mod.palette[0].command, "layout.toggle");
+  assert.equal(mod.palette[0].args.id, output.children.at(-1).id);
+});
+
+test("filters preserve explicit cancelled steps and distinguish turn outcomes", () => {
+  const data = ready(Object.keys(model.outcomes).map(o => plan(o, [step("a", "inProgress"), step("b", "cancelled")])));
+  const decoded = model.decode(reply(data), {});
+  const groups = model.filters.map(f => model.rowsFor(decoded, f));
+  assert.deepEqual(groups.map(group => group.length), [4, 2, 8, 14]);
+  assert.deepEqual(groups[2].map(r => r.step.status), Array(4).fill(["inProgress", "cancelled"]).flat());
+  assert.equal(groups[2].some(r => r.current), false);
+  assert.equal(model.statuses.cancelled[1], "Cancelled");
+  assert.deepEqual(model.args("/a b", { id: "t1", pid: 4, source: "codex", session: "s", status: "blocked" }),
+    ["/a b/bin/tasks.mjs", "read", "--terminal", "t1", "--pid", "4", "--source", "codex", "--status", "blocked", "--session", "s"]);
+});
+
+test("skills stay scoped and only display metadata survives", () => {
+  const data = ready([plan("active")]);
+  data.skills.push({ name: "one", action: "loaded", args: "private" });
+  data.plans[0].steps[0].skills.push({ name: "two", action: "invoked", body: "private" });
+  const clean = model.decode(reply(data), {});
+  assert.deepEqual(clean.skills, ["one · loaded"]);
+  assert.deepEqual(clean.plans[0].steps[0].skills, ["two · invoked"]);
+  assert.throws(() => model.decode(reply(data), { session: "s2" }));
+  assert.throws(() => model.decode(reply(data), { source: "opencode" }));
+});
+
+test("shown terminal wins, stale async replies cannot cross focus, pin follows session", async () => {
+  const h = harness();
+  h.render();
+  h.focus.shown = "t2";
+  h.render();
+  assert.equal(h.calls[1].args[3], "t2");
+  h.calls[1].resolve(reply(ready([], "second")));
+  h.calls[0].resolve(reply(ready([], "first")));
+  await Promise.resolve();
+  assert.equal(h.view.data.session, "second");
+  h.key("p");
+  delete h.focus.shown;
+  h.render();
+  assert.equal(h.calls[2].args[3], "t2");
+  assert.equal(h.calls[2].args.at(-1), "second");
+  h.key("p");
+  h.render();
+  assert.equal(h.calls[3].args[3], "t1");
+  h.clipboard = "ses_test";
+  h.key("v");
+  h.render();
+  assert.deepEqual(h.calls[4].args.slice(-4), ["--source", "opencode", "--session", "ses_test"]);
+  h.key("p");
+  h.focus.terminal = "remote/t1";
+  h.render();
+  assert.equal(h.calls.length, 5);
+});
+
+test("idle reads stop, active reads coalesce and a hidden panel drops work", async () => {
+  const h = harness();
+  h.render();
+  h.calls[0].resolve(reply(ready([])));
+  await Promise.resolve();
+  h.render();
+  assert.equal(h.sleeps.length, 0);
+  assert.equal(h.calls.length, 1);
+  h.terms[0].status = "working";
+  h.render();
+  h.render();
+  assert.equal(h.calls.length, 2);
+  h.calls[1].resolve(reply(ready([])));
+  await Promise.resolve();
+  h.sleeps[0].resolve();
+  await Promise.resolve();
+  assert.equal(h.calls.length, 3);
+  h.hidden = true;
+  h.calls[2].resolve(reply(ready([])));
+  await Promise.resolve();
+  assert.equal(h.view.data, null);
+  assert.equal(h.sleeps.length, 1);
+  h.hidden = false;
+  h.render();
+  assert.equal(h.calls.length, 4);
+});
+
+test("1k ordered graph, narrow labels, expansion, paging and manual scroll", async () => {
+  const h = harness();
+  const steps = Array.from({ length: 1000 }, (_, i) => step("Task " + i, i === 808 ? "inProgress" : "completed"));
+  steps[808].text = "long ".repeat(300);
+  h.render();
+  h.calls[0].resolve(reply(ready([plan("active", steps)])));
+  await Promise.resolve();
+  h.key("g");
+  h.render();
+  assert.equal(h.view.at, 808);
+  assert.equal(h.scroll, 8);
+  const ids = h.draws.flat().filter(([k, v]) => k === "id" && v.startsWith("task-"));
+  assert.deepEqual(ids.map(c => c[1]), Array.from({ length: 50 }, (_, i) => "task-" + (800 + i)));
+  const title = () => h.draws.find(calls => calls.some(([k, v]) => k === "child" && v === steps[808].text));
+  assert.ok(title().some(([k, v]) => k === "min_w" && v === 0));
+  assert.ok(title().some(([k]) => k === "truncate"));
+  h.key("enter");
+  h.render();
+  assert.ok(!title().some(([k]) => k === "truncate"));
+  h.key("home");
+  h.key("down");
+  const selected = h.view.rows[1].key;
+  steps.unshift(step("new"));
+  h.view.update(ready([plan("active", steps)]));
+  assert.equal(h.view.rows[h.view.at].key, selected);
+  h.key("c");
+  assert.equal(h.view.at, 809);
+  h.draws.flat().find(([k]) => k === "on_scroll_wheel")[1]();
+  steps[809].status = "completed";
+  steps[810].status = "inProgress";
+  h.view.update(ready([plan("active", steps)]));
+  assert.equal(h.view.at, 809);
+  h.key("c");
+  assert.equal(h.view.at, 810);
+});
