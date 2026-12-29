@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { checking, exec, focused, layout, nextCommand, run, terminals, theme, window } from "herdr";
-import { args, decode, filters, outcomes, pageSize, rowsFor, statuses, target } from "./model.js";
+import { args, decode, filters, outcomes, pageGroups, pageSize, rowsFor, statuses, target } from "./model.js";
 
 const root = "__TASKS_ROOT__";
 const messages = {
@@ -114,7 +114,9 @@ export default class Tasks extends View {
   }
 
   reveal() {
-    this.scroll.scroll_to_item(this.at % pageSize);
+    const start = Math.floor(this.at / pageSize) * pageSize;
+    const groups = pageGroups(this.rows, start, this.graph);
+    this.scroll.scroll_to_item(Math.max(0, groups.findIndex(g => this.at < g.start + g.size)));
   }
 
   move(index, expand = false) {
@@ -234,21 +236,29 @@ export default class Tasks extends View {
     const border = strong ? ink : selected ? t.accent : colored ? tint(t.surface, ink, 0.56) : t.border;
     node.px(12).py(9).border_1().border_color(border)
       .bg(colored ? tint(t.surface, ink, strong ? 0.13 : 0.09) : t.surface);
-    const meta = h_flex().items_center().gap(6).text_size(11).font_semibold().text_color(ink)
-      .child(mark).child(label.toUpperCase()).child("·").child(detail);
-    return meta;
+    const meta = h_flex().items_center().gap(6).text_size(11).font_semibold().text_color(ink).child(mark);
+    if (label) meta.child(label.toUpperCase()).child("·");
+    return meta.child(detail);
   }
 
-  connected(t, node, i, arrow) {
-    const box = v_flex().w_full().flex_shrink_0().child(node);
-    if (this.graph && arrow) {
-      box.child(h_flex().id("edge-" + i).h(23).w_full().items_center().justify_center()
+  group(t, { start, size, edge }, incoming) {
+    const pair = size === 2;
+    const box = v_flex().w_full().flex_shrink_0();
+    if (pair) {
+      box.child(h_flex().w_full().items_stretch().gap(8)
+        .child(this.row(this.rows[start], start, t, true, incoming))
+        .child(this.row(this.rows[start+1], start+1, t, true, false)));
+      box.child(h_flex().w_full().justify_center().child(div().id("join-" + (start+2))
+        .w("50%").h(12).border_l_1().border_r_1().border_b_1().border_color(t.muted)));
+    } else box.child(this.row(this.rows[start], start, t, false, incoming));
+    if (edge) {
+      box.child(h_flex().id("edge-" + start).h(pair ? 18 : 23).w_full().items_center().justify_center()
         .text_color(t.muted).text_size(17).child("↓"));
-    }
+    } else if (this.graph) box.pb(10);
     return box;
   }
 
-  row(r, i, t) {
+  row(r, i, t, compact, incoming) {
     const { step, index, count, current } = r;
     const [mark, label] = statuses[step.status];
     const open = this.expanded === r.key;
@@ -259,9 +269,11 @@ export default class Tasks extends View {
       .accessibility_label(label + " · " + step.text)
       .on_click((_, cx) => { this.handle.focus(); this.move(i, true); cx.notify(); });
     if (this.graph) {
-      const meta = this.card(t, node, mark, label, (index + 1) + " / " + count, ink, current, colored, selected);
+      if (compact) node.flex_1().min_w(0);
+      const number = r.linked ? "#" + (index + 1) : (index + 1) + " / " + count;
+      const meta = this.card(t, node, mark, compact ? "" : label, number, ink, current, colored, selected);
       node.hover(s => s.border_color(t.accent));
-      if (step.skills.length) meta.child("·").child(step.skills.length + (step.skills.length === 1 ? " skill" : " skills"));
+      if (!compact && step.skills.length) meta.child("·").child(step.skills.length + (step.skills.length === 1 ? " skill" : " skills"));
       node.child(meta);
     } else {
       node.px(7).py(6).bg(selected ? t.selected : t.surface).hover(s => s.bg(t.hover));
@@ -270,16 +282,18 @@ export default class Tasks extends View {
     if (!this.graph) line.child(div().text_color(ink).child(mark));
     const title = div().flex_1().min_w(0).text_size(13).child(step.text);
     if (current) title.font_semibold();
-    line.child(open ? title : title.truncate());
+    line.child(open || compact ? title : title.truncate());
     if (!this.graph && step.skills.length) line.child(div().text_size(11).text_color(t.mint)
       .child(step.skills.length + (step.skills.length === 1 ? " skill" : " skills")));
     node.child(line);
+    if (step.dependsOn && (open || (this.graph && !incoming)))
+      node.child(div().text_size(11).text_color(t.muted).child("After #" + step.dependsOn.join(", #")));
     if (open) {
       if (!this.graph) node.child(div().text_size(11).text_color(ink).child(label + " · " + (index + 1) + " / " + count));
       for (const text of step.skills.length ? step.skills : ["No linked skill reported"])
         node.child(div().text_color(step.skills.length ? t.mint : t.muted).text_size(12).child(text));
     }
-    return this.connected(t, node, i, index + 1 < count && (i + 1) % pageSize);
+    return node;
   }
 
   progress(t, row) {
@@ -370,7 +384,8 @@ export default class Tasks extends View {
     const state = this.t?.remote ? "Local terminals only." : this.t?.gone ? messages.disconnected :
       !id ? "Focus a terminal to see its tasks." : !data ? "Reading session…" : messages[data.state];
     if (row) {
-      this.rows.slice(start, start + pageSize).forEach((r, i) => list.child(this.row(r, start + i, t)));
+      const groups = pageGroups(this.rows, start, this.graph);
+      groups.forEach((g, i) => list.child(this.group(t, g, groups[i-1]?.edge)));
     } else {
       if (state) list.child(div().text_color(t.muted).child(state));
       const reason = data?.reason || (!state && (this.filter === "Active" ? "No active tasks." : "No matching plans reported."));

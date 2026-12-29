@@ -47,9 +47,13 @@ export function decode(result, t) {
   const plans = [];
   for (const p of (data.plans ?? []).slice(0, 100)) {
     if (!Object.hasOwn(outcomes, p.outcome) || !Array.isArray(p.steps)) continue;
-    const steps = p.steps.map(s => {
+    const steps = p.steps.map((s,index) => {
       if (!Object.hasOwn(statuses, s.status) || typeof s.text !== "string") throw Error("Bad step");
-      return { text: s.text, status: s.status, skills: skills(s.skills) };
+      const links = s.dependsOn;
+      if (links !== undefined && (!Array.isArray(links) || !links.length ||
+          links.some((n,i) => !Number.isInteger(n) || n <= (links[i-1] ?? 0) || n > index)))
+        throw Error("Bad task links");
+      return { text: s.text, status: s.status, skills: skills(s.skills), dependsOn: links };
     });
     plans.push({ id: p.id, outcome: p.outcome, steps });
   }
@@ -74,14 +78,40 @@ export function rowsFor(data, filter) {
     const group = live ? "Active" : plan.outcome === "finished" ? "Finished" : "Interrupted";
     if (filter !== "Latest" && filter !== "All" && filter !== group) continue;
     const done = plan.steps.filter(s => s.status === "completed").length;
+    const linked = plan.steps.some(s => s.dependsOn);
     const seen = new Map();
     plan.steps.forEach((step, index) => {
       const occurrence = seen.get(step.text) || 0;
       seen.set(step.text, occurrence + 1);
-      rows.push({ step, index, count: plan.steps.length, done, outcome: plan.outcome,
+      rows.push({ step, index, linked, count: plan.steps.length, done, outcome: plan.outcome,
         key: JSON.stringify([plan.id, step.text, occurrence]),
         current: live && step.status === "inProgress" });
     });
   }
   return rows;
+}
+
+// Keep keyboard indices in task order, even when two cards share a visual row.
+export function pageGroups(rows, start, graph) {
+  const groups = [];
+  const end = Math.min(rows.length, start + pageSize);
+  for (let i = start; i < end;) {
+    const row = rows[i];
+    const n = row.index + 1;
+    const parents = rows[i+2]?.step.dependsOn;
+    const pair = graph && i+2 < end && n+2 <= row.count &&
+      parents?.length === 2 && parents[0] === n && parents[1] === n+1 &&
+      !rows[i+1].step.dependsOn?.includes(n);
+    const size = pair ? 2 : 1;
+    // A centered arrow into two cards could imply a link to the wrong parent.
+    // Leave their own numbered references visible instead.
+    const previous = groups[groups.length - 1];
+    if (graph && previous && row.index && !pair) {
+      const links = row.step.dependsOn;
+      previous.edge = previous.size === 2 || !row.linked || (links?.length === 1 && links[0] === row.index);
+    }
+    groups.push({ start:i, size, edge:false });
+    i += size;
+  }
+  return groups;
 }

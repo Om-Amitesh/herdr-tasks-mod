@@ -52,6 +52,21 @@ Click the turn status or press A on desktop to see a reported reason, exit code 
 
 Filters apply to checklists. With a checklist the desktop opens in Graph with a progress bar, connected steps and a **Go to current task** button. Select List for compact rows. Tool events never become task cards.
 
+## Show two tasks joining into one
+
+Add an explicit dependency to the end of a step in a native plan or a marked checklist. For example, the third step below needs both checks.
+
+```text
+**Herdr Tasks**
+
+- [x] Check desktop
+- [x] Check TUI
+- [>] Verify both clients [after 1,2]
+- [ ] Review PR [after 3]
+```
+
+Number steps from 1 within each checklist. Use distinct earlier numbers and update them if you reorder tasks. With links, Graph shows only the dependencies you specify. The desktop pairs adjacent independent parents directly above their shared step. Other links use numbered references. In the TUI press G to see parent numbers. Plain plans keep their ordered view. Links describe the work and never change a task’s status.
+
 ## Publish a checklist from Codex
 
 Ask the agent to maintain a native plan. When the tool is unavailable, ask it to send a standalone progress message in this exact format, repeating the full checklist whenever a step changes.

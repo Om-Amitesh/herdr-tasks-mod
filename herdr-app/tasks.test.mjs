@@ -364,3 +364,39 @@ test("working turn status reveals one command on demand and hides it again",asyn
   h.render();
   assert.ok(!labels().includes("Run the offline suite."));
 });
+
+test("a two-parent join groups cards while preserving task selection and list order", async () => {
+  const h = harness();
+  h.render();
+  const tasks = [step("Desktop","completed"),step("Terminal","completed"),
+    {...step("Verify","inProgress"),dependsOn:[1,2]},step("Independent")];
+  h.calls[0].resolve(reply(ready([plan("active",tasks)])));
+  await Promise.resolve();
+  h.render();
+  const ids = () => h.draws.flat().filter(([key])=>key==="id").map(([,id])=>id);
+  assert.ok(ids().includes("join-2"));
+  assert.equal(h.scroll,1);
+  assert.equal(ids().filter(id=>id.startsWith("edge-")).length,1);
+  h.view.move(1,true);
+  assert.equal(h.scroll,0);
+  h.key("g");
+  h.render();
+  assert.equal(h.scroll,1);
+  assert.ok(!ids().includes("join-2"));
+  assert.deepEqual(ids().filter(id=>/^task-/.test(id)),["task-0","task-1","task-2","task-3"]);
+});
+
+test("parents off the page stay numbered and cannot cross plans", () => {
+  const steps = Array.from({length:50},()=>step("Build"));
+  steps.push({...step("Check"),dependsOn:[1,50]});
+  const rows = model.rowsFor(ready([plan("active",steps),plan("finished")]),"All");
+  assert.deepEqual(model.pageGroups(rows,50,true).map(g=>[g.start,g.size,g.edge]),[[50,1,false],[51,1,false]]);
+  assert.throws(()=>model.decode(reply(ready([plan("active",[{...step("Self"),dependsOn:[1]}])])),{}));
+});
+
+test("a parent with its own dependency shows a reference instead of a misleading fork", () => {
+  const tasks = [step("Start"),{...step("Build"),dependsOn:[1]},step("Review"),
+    {...step("Ship"),dependsOn:[2,3]}];
+  const rows = model.rowsFor(ready([plan("active",tasks)]),"Latest");
+  assert.deepEqual(model.pageGroups(rows,0,true).map(g=>[g.size,g.edge]),[[1,false],[2,true],[1,false]]);
+});

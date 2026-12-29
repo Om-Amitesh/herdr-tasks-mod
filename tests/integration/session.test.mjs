@@ -174,3 +174,38 @@ test('marked checklists span read boundaries and older activity stays out of the
   assert.equal(data.plans[0].steps[0].text,'Check café');
   assert.deepEqual(data.turn.events,[]);
 });
+
+test('two explicit parents reach both clients in the same checklist',t=>{
+  const {home,read} = fixture(t);
+  const file = join(home,'sessions','rollout-'+session(1)+'.jsonl');
+  const text = '**Herdr Tasks**\n\n- [x] Desktop\n- [x] Terminal\n- [>] Verify [after 2, 1]';
+  const rows = [
+    {type:'event_msg',payload:{type:'task_started',turn_id:'demo'}},
+    {type:'event_msg',payload:{type:'item_completed',turn_id:'demo',
+      item:{type:'AgentMessage',phase:'commentary',content:[{type:'Text',text}]}}}
+  ];
+  writeFileSync(file,rows.map(r=>JSON.stringify(r)).join('\n'));
+  const snapshot = read('--session',session(1));
+  const app = rowsFor(decode({code:0,stdout:JSON.stringify(snapshot)},{}),'Latest');
+  assert.deepEqual(app[2].step.dependsOn,[1,2]);
+  assert.equal(app[2].step.text,'Verify');
+  const tui = new View();
+  tui.update(snapshot);
+  tui.key('g');
+  assert.match(tui.render(48,14,'demo',false).join('\n'),/#3 ← #1, #2 · ◉ Verify/);
+  tui.key('return');
+  assert.match(tui.render(48,14,'demo',false).join('\n'),/After #1, #2/);
+});
+
+test('invalid or ambiguous links remain literal and numbering resets in every plan', async ()=>{
+  const {view} = await import('../../core/tasks/view.mjs');
+  const labels = ['Self [after 1]','Zero [after 0]','Later [after 5]','Twice [after 1,1]',
+    'Text [after 1] here','Three [after 3,1,2]'];
+  const plan = {id:'demo',outcome:'active',steps:labels.map(text=>({text,status:'pending'}))};
+  const {plans} = view({plans:[plan,plan]});
+  for (const {steps} of plans) {
+    assert.deepEqual(steps.slice(0,5).map(s=>s.text),labels.slice(0,5));
+    assert.ok(steps.slice(0,5).every(s=>!s.dependsOn));
+    assert.deepEqual(steps[5].dependsOn,[1,2,3]);
+  }
+});

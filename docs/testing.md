@@ -10,9 +10,11 @@ For Codex without a plan, run `node tests/protocol/codex.mjs --activity`. Open b
 
 ## Tasks panel verification
 
-The 74-test suite passed in the checkout and the extracted npm package on macOS. A synthetic three-step checklist stayed visible while a follow-up turn worked. A separate synthetic Codex session without a checklist displayed an empty task area and a turn status. The desktop checks covered both themes and widths of 260 and 340 px.
+The 79-test suite passed in the checkout and the extracted npm package on macOS. A synthetic three-step checklist stayed visible while a follow-up turn worked. A separate synthetic Codex session without a checklist displayed an empty task area and a turn status. The desktop checks covered both themes and widths of 260 and 340 px.
 
 A separate local Codex App Server 0.180.0 check used a synthetic provider and enabled the plan tool. The server emitted `turn/plan/updated`. During the same turn the CLI reader returned the corresponding completed, in-progress and pending steps from the local rollout.
+
+Check a [two-parent graph](../README.md#show-two-tasks-joining-into-one) in both clients. In the desktop panel, verify both cards connect at 260 and 340 px, each remains selectable and an unrelated step has no arrow. Check numbered parents across page boundaries and in TUI details. Duplicate, missing, forward and self references must stay literal.
 
 For marked checklists, exercise both renderers with a synthetic assistant commentary item. Verify that unrelated text stays private, a later marked update replaces the full list and an acknowledged native plan takes priority in either order. Start a follow-up without a checklist and confirm **Latest** still shows the previous steps. Check older finished and interrupted lists, an explicit clear, a record crossing a chunk boundary, a new reader process and switching between sessions that share a directory.
 

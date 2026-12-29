@@ -58,10 +58,11 @@ export class View {
       const group = ['active', 'waiting'].includes(plan.outcome) ? 0 : plan.outcome === 'finished' ? 1 : 2
       if (this.filter < 3 && this.filter !== group) continue
       const done = plan.steps.filter(s => s.status === 'completed').length
+      const linked = plan.steps.some(s => s.dependsOn)
       const title = outcomes[plan.outcome] + ' · ' + done + '/' + plan.steps.length
       // An empty plan carries a turn outcome, never a synthetic step.
       if (!plan.steps.length) this.rows.push({ plan, title })
-      plan.steps.forEach((step, i) => this.rows.push({ plan, title, step, i, done }))
+      plan.steps.forEach((step, i) => this.rows.push({ plan, title, step, i, done, linked }))
     }
     if (this.follow) this.current()
     else {
@@ -135,7 +136,9 @@ export class View {
     if (this.detail) {
       const lines = []
       if (row?.step) {
-        lines.push(statuses[row.step.status], row.step.text, '', 'Task skills')
+        lines.push(statuses[row.step.status], row.step.text)
+        if (row.step.dependsOn) lines.push('After #' + row.step.dependsOn.join(', #'))
+        lines.push('', 'Task skills')
         lines.push(...(row.step.skills?.length ? activity(row.step.skills) : ['No linked skill reported']))
       }
       const action = turn?.preview
@@ -157,10 +160,11 @@ export class View {
         body.push(messages[data.state] || (this.filter ? 'No matching plans reported' : 'No active tasks'))
     } else {
       const start = Math.max(0, Math.min(rows.length - size, index - Math.floor(size / 2)))
-      body = rows.slice(start, start + size).map(({ step, i, plan, title }, n) => {
+      body = rows.slice(start, start + size).map(({ step, i, plan, title, linked }, n) => {
         const prefix = n + start === index ? '› ' : '  '
         if (!step) return prefix + title + ' · No steps'
-        const edge = !this.graph ? '' : plan.steps.length === 1 ? '─' :
+        const parents = step.dependsOn ? ' ← #' + step.dependsOn.join(', #') : ''
+        const edge = !this.graph ? '' : linked ? '#' + (i + 1) + parents + ' · ' : plan.steps.length === 1 ? '─' :
           i === 0 ? '┌─' : i === plan.steps.length - 1 ? '└─' : '├─'
         const badge = step.skills?.length ? ' [' + step.skills.length + (step.skills.length === 1 ? ' skill]' : ' skills]') : ''
         const label = plan !== row.plan && !i ? title + ' · ' : ''
