@@ -110,3 +110,26 @@ test('late attachment observes a planless Codex turn without exposing any raw co
   tui.update(read('--session',session(2)));
   assert.doesNotMatch(tui.render(60,15,'t2',false).join('\n'),/Command|32 tokens/);
 });
+
+test('a marked progress message reaches both clients without exposing adjacent prose',t=>{
+  const {home,read} = fixture(t);
+  const file = join(home,'sessions','rollout-'+session(1)+'.jsonl');
+  const update = text => ({type:'event_msg',payload:{type:'item_completed',turn_id:'demo',
+    item:{type:'AgentMessage',phase:'commentary',content:[{type:'Text',text}]}}});
+  const rows = [
+    {type:'event_msg',payload:{type:'task_started',turn_id:'demo'}},
+    update('private'),
+    update('**Herdr Tasks**\n\n- [x] Prepare data\n- [>] Check both clients'),
+    update('private follow-up')
+  ];
+  writeFileSync(file,rows.map(r=>JSON.stringify(r)).join('\n'));
+  const snapshot = read('--session',session(1));
+  const stdout = JSON.stringify(snapshot);
+  assert.doesNotMatch(stdout,/private|Herdr Tasks/);
+  const app = rowsFor(decode({code:0,stdout},{}),'Active');
+  assert.equal(app.length,2);
+  assert.equal(app[1].current,true);
+  const tui = new View();
+  tui.update(snapshot);
+  assert.match(tui.render(64,15,'demo',false).join('\n'),/› ◉ Check both clients/);
+});

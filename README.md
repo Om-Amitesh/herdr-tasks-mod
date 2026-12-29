@@ -10,7 +10,7 @@ The desktop screenshots use a real Codex CLI and synthetic local responses. [Vie
 
 | Source | What the panel can read |
 | --- | --- |
-| Codex CLI 0.180.0 | Current turn events from the local session. Checklists require successful `update_plan` calls. In a fresh test profile the tool required `codex -c tools.update_plan.enabled=true`. This setting applies to that launch. Tool availability and actual use vary by model. |
+| Codex CLI 0.180.0 | Current turn events from the local session. Native `update_plan` calls take priority over explicitly marked progress messages. In a fresh test profile the tool required `codex -c tools.update_plan.enabled=true`. This setting applies to that launch. Tool availability and actual use vary by model. |
 | OpenCode 2.5.1 | Completed experimental `todowrite` calls. The tool is disabled by default. See [protocol limits](adapters/opencode/README.md). |
 
 ## Install from a checkout
@@ -49,6 +49,22 @@ Focus a local Codex terminal or pin its session ID. Herdr Tasks reads the curren
 - **Last response** shows the latest reported token count for a single response, when available. It is neither a session total nor a progress estimate.
 
 Filters apply to checklists. With a checklist the desktop opens in Graph with a progress bar, connected steps and a **Go to current task** button. Select List for compact rows. Expand **Session activity** for recent actions. In the TUI, press Enter for recent activity when a checklist fills the pane. When Codex publishes actions without a checklist, the desktop shows those actions in Graph or List. **Go to latest action** follows the newest event. Progress percentages require a checklist.
+
+## Publish a checklist from Codex
+
+Ask the agent to maintain a native plan. When the tool is unavailable, ask it to send a standalone progress message in this exact format, repeating the full checklist whenever a step changes.
+
+```text
+**Herdr Tasks**
+
+- [x] Prepare test data
+- [>] Verify both clients
+- [ ] Review the results
+```
+
+Use `[x]` for completed steps, `[>]` for at most one current step and `[ ]` for pending steps. Keep each label on one line, at most 240 characters. Leave out sensitive information. The heading, blank line and bullets are required. Only a completed assistant commentary event for the current turn qualifies. User prompts, ordinary messages, tool output and final answers cannot set steps.
+
+An acknowledged native plan in the current read window takes priority, including a deliberate clear. A new turn starts fresh. Older updates outside the last MiB may fall out of view. This fallback requires the agent to send the marked message. Installation leaves Codex settings unchanged.
 
 ## Read a plan
 

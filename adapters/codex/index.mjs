@@ -70,8 +70,31 @@ const results = new Map([
   ['cancelled','Cancelled'], ['in_progress','Started'],
 ]);
 
+// Only the complete, explicitly addressed assistant update is a checklist.
+// Never scan arbitrary prose, user messages, tool arguments or output for steps.
+function markedChecklist(item) {
+  if (item?.type !== 'AgentMessage' || item.phase !== 'commentary' || item.questions || item.delivery ||
+      !Array.isArray(item.content) || item.content.length !== 1 || item.content[0]?.type !== 'Text') return;
+  const text = item.content[0].text;
+  const header = '**Herdr Tasks**\n\n';
+  if (typeof text !== 'string' || !text.startsWith(header) || text.length > 16384) return;
+  const steps = [];
+  let current = false;
+  for (const line of text.slice(header.length).split('\n')) {
+    const match = /^- \[([x> ])\] (.{1,240})$/u.exec(line);
+    if (!match || match[2].trim() !== match[2] || /[\p{Cc}\p{Cf}]/u.test(line)) return;
+    const status = {x:'completed','>':'inProgress',' ':'pending'}[match[1]];
+    if (status === 'inProgress') {
+      if (current) return;
+      current = true;
+    }
+    steps.push({text:match[2],status,skills:[]});
+  }
+  return steps;
+}
+
 export function parseEvents(lines, session, {status, partial=false, indexed}={}) {
-  let id = indexed?.turn_id, steps, outcome = 'active';
+  let id = indexed?.turn_id, steps, marked, outcome = 'active';
   let requireStamp = Boolean(id);
   const pending = new Map();
   const recent = new Map();
@@ -97,6 +120,7 @@ export function parseEvents(lines, session, {status, partial=false, indexed}={})
         id = p.turn_id;
         requireStamp = false;
         steps = undefined;
+        marked = undefined;
         pending.clear();
         recent.clear();
         tokens = undefined;
@@ -106,6 +130,8 @@ export function parseEvents(lines, session, {status, partial=false, indexed}={})
       if (!id || ((p.turn_id != null || requireStamp) && p.turn_id !== id)) continue;
       if (p.type === 'item_completed' || p.type === 'item_started') {
         const item = p.item;
+        if (steps === undefined && p.type === 'item_completed' && p.turn_id === id)
+          marked = markedChecklist(item) ?? marked;
         const state = p.type === 'item_started' ? 'Started' : results.get(item?.status) ?? 'Ended';
         recordItem(item?.id, itemKinds.get(item?.type), state, record.timestamp);
       }
@@ -154,6 +180,8 @@ export function parseEvents(lines, session, {status, partial=false, indexed}={})
   }
   if (outcome === 'active' && status === 'blocked') outcome = 'waiting';
   base.turn = {status:outcome, tokens, events:[...recent.values()].slice(-5).reverse()};
+  // An acknowledged native update, including an empty plan, always wins.
+  steps ??= marked;
   if (!steps?.length) return {...base,reason:partial ?
     'No checklist in recent events.' : 'No checklist reported for this turn.'};
   if (outcome === 'ended') {

@@ -97,3 +97,41 @@ test('five latest items stay independent of the checklist and turn outcome',()=>
   assert.equal(parse([start,event('turn_aborted',{reason:'cancelled'})]).turn.status,'Cancelled');
   assert.equal(parse([start,event('turn_failed')]).turn.status,'Failed');
 });
+
+const checklist = '**Herdr Tasks**\n\n- [x] Read docs\n- [>] Test clients\n- [ ] Check CI';
+const message = (text=checklist, fields={}, turn_id='T') => event('item_completed',{turn_id,
+  item:{type:'AgentMessage',phase:'commentary',id:'a',content:[{type:'Text',text}],...fields}});
+
+test('explicit commentary replaces a checklist and stays scoped to its turn',()=>{
+  const marked = message();
+  const update = message('**Herdr Tasks**\n\n- [x] Check CI');
+  assert.deepEqual(parse([start,marked]).plans[0].steps.map(s=>[s.text,s.status]),
+    [['Read docs','completed'],['Test clients','inProgress'],['Check CI','pending']]);
+  const done = parse([start,marked,update,event('task_complete')]).plans[0];
+  assert.equal(done.outcome,'finished');
+  assert.deepEqual(done.steps.map(s=>s.text),['Check CI']);
+  assert.equal(parse([start,marked,event('task_started',{turn_id:'new'})]).plans.length,0);
+  const opts = {partial:true,indexed:{turn_id:'T',status:'inProgress'}};
+  assert.equal(parse([marked],opts).plans.length,1);
+  assert.equal(parse([message(checklist,{},'old')],opts).plans.length,0);
+});
+
+test('acknowledged native plans take priority in either order, including clears',()=>{
+  for (const lines of [[...initial,message()],[start,message(),...initial.slice(1)]])
+    assert.deepEqual(parse(lines).plans[0].steps.map(s=>s.text),['read','test']);
+  assert.equal(parse([start,message(),write([]),ack(),message()]).plans.length,0);
+  assert.equal(parse([start,message(),write([]),ack('A','unsupported call: update_plan')]).plans.length,1);
+});
+
+test('never infer checklists from unrelated messages, tools or malformed blocks',()=>{
+  for (const line of [message(checklist,{type:'UserMessage'}),message(checklist,{phase:'final_answer'}),
+    message(checklist,{questions:[]}),message(checklist,{content:[{type:'Text',text:checklist},{type:'Text',text:'private'}]}),
+    message('private\n'+checklist),message(checklist+'\nprivate'),message('- [ ] private'),
+    message(checklist+'\n- [>] private'),message(checklist+'\n- [ ] private\x1b'),
+    message(checklist+'\n- [ ] '+ 'x'.repeat(241)),message(checklist,{},null),
+    item({type:'function_call_output',output:checklist}),event('item_started',{item:JSON.parse(message()).payload.item})]) {
+    const data = parse([start,line]);
+    assert.deepEqual(data.plans,[]);
+    assert.doesNotMatch(JSON.stringify(data),/private|Test clients/);
+  }
+});
