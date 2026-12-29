@@ -65,6 +65,7 @@ export default class Tasks extends View {
           this.reveal();
         }
         if (command === "current") this.jump();
+        if (command === "latest") this.toggleAction(0);
         cx.notify();
       }
     });
@@ -78,7 +79,12 @@ export default class Tasks extends View {
     this.note = "";
     this.filterMenu = false;
     this.activityOpen = false;
+    this.openAction = null;
     this.selectFilter(this.filter);
+  }
+
+  choices() {
+    return this.data?.source === "codex" ? filters : filters.slice(0, 4);
   }
 
   selectFilter(filter) {
@@ -164,9 +170,9 @@ export default class Tasks extends View {
       if (this.request !== token) return;
       this.request = null;
       if (panelHidden()) return this.reset();
-      if (data.session !== this.data?.session) {
+      if (data.session !== this.data?.session || data.source !== this.data?.source) {
         this.data = null;
-        this.selectFilter(this.filter);
+        this.selectFilter(data.source === "codex" ? "Latest" : "Active");
       }
       this.update(data);
       cx.notify();
@@ -219,11 +225,16 @@ export default class Tasks extends View {
       case "end": this.move(this.rows.length - 1); break;
       case "enter": this.move(this.at, true); break;
       case "g": this.graph = !this.graph; this.reveal(); break;
-      case "f": this.selectFilter(filters[(filters.indexOf(this.filter) + 1) % filters.length]); break;
+      case "f": {
+        const choices = this.choices();
+        this.selectFilter(choices[(choices.indexOf(this.filter) + 1) % choices.length]);
+        break;
+      }
       case "p": this.togglePin(); break;
       case "v": this.paste(cx); break;
       case "r": this.sync(cx, true); break;
       case "c": this.jump(); break;
+      case "a": this.toggleAction(0); break;
       case "escape": if (this.filterMenu) this.filterMenu = false; else this.hide(); break;
       default: return;
     }
@@ -237,7 +248,6 @@ export default class Tasks extends View {
       .bg(colored ? tint(t.surface, ink, strong ? 0.13 : 0.09) : t.surface);
     const meta = h_flex().items_center().gap(6).text_size(11).font_semibold().text_color(ink)
       .child(mark).child(label.toUpperCase()).child("·").child(detail);
-    node.child(meta);
     return meta;
   }
 
@@ -264,6 +274,7 @@ export default class Tasks extends View {
       const meta = this.card(t, node, mark, label, (index + 1) + " / " + count, ink, current, colored, selected);
       node.hover(s => s.border_color(t.accent));
       if (step.skills.length) meta.child("·").child(step.skills.length + (step.skills.length === 1 ? " skill" : " skills"));
+      node.child(meta);
     } else {
       node.px(7).py(6).bg(selected ? t.selected : t.surface).hover(s => s.bg(t.hover));
     }
@@ -310,21 +321,60 @@ export default class Tasks extends View {
     return box;
   }
 
+  actionKey(index) {
+    const turn = this.data?.turn;
+    return JSON.stringify([index, turn?.events[index], turn?.details?.[index]]);
+  }
+
+  toggleAction(index) {
+    if (!this.data?.turn?.events[index]) return;
+    if (this.data.plans.length) this.activityOpen = true;
+    const key = this.actionKey(index);
+    this.openAction = this.openAction === key ? null : key;
+    if (this.actions().length) this.scroll.scroll_to_item(this.graph ? this.actions().length - 1 - index : index);
+  }
+
   action(t, item, i, count, graph) {
-    const [name, result] = item.split(" · ");
+    const [kind, result] = item.split(" · ");
+    // The wire format is newest first, even when the graph reverses its rows.
+    const index = graph ? count - 1 - i : i;
+    const detail = this.data.turn.details?.[index] || {};
+    const name = detail.title || kind;
+    const open = this.openAction === this.actionKey(index);
     const started = result === "Started";
     const ink = result === "Completed" ? t.mint : started ? t.amber :
       result === "Failed" ? t.blocked : t.muted;
-    if (!graph) return h_flex().items_center().gap(8).px(10).py(9).rounded(7).bg(t.desk)
-      .child(div().flex_1().child(name))
-      .child(div().text_size(12).text_color(ink).child(result));
-    const mark = { Started:"◉", Completed:"✓", Failed:"✕", Returned:"↩", Declined:"⊘", Cancelled:"−" };
-    const node = v_flex().gap(5).rounded(8).accessibility_label(item);
-    this.card(t, node, mark[result] || "○", result, i === count - 1 ? "Latest" : "Action " + (i + 1),
-      ink, started, ink !== t.muted);
-    const title = div().text_size(13).child(name);
-    node.child(started ? title.font_semibold() : title);
-    return this.connected(t, node, i, i + 1 < count);
+    const node = v_flex().id("action-" + index).gap(5).rounded(8).flex_shrink_0().cursor_pointer()
+      .accessibility_label(name + " · " + result + (open ? " · Collapse" : " · Details"))
+      .on_click((_, cx) => {
+        this.handle.focus();
+        this.toggleAction(index);
+        cx.notify();
+      });
+    if (graph) {
+      const mark = { Started:"◉", Completed:"✓", Failed:"✕", Returned:"↩", Declined:"⊘", Cancelled:"−" };
+      const meta = this.card(t, node, mark[result] || "○", result, i === count - 1 ? "Latest" : "Action " + (i + 1),
+        ink, started, ink !== t.muted, open);
+      node.child(meta.child(div().flex_1()).child(open ? "▾" : "▸"));
+      node.hover(s => s.border_color(t.accent));
+      const title = div().text_size(13).child(name);
+      node.child(started ? title.font_semibold() : title);
+    } else {
+      node.px(10).py(8).bg(t.desk).hover(s => s.bg(t.hover))
+        .child(h_flex().items_center().gap(6)
+          .child(div().flex_1().min_w(0).truncate().child(name))
+          .child(div().text_size(12).text_color(ink).child(result))
+          .child(div().text_color(t.muted).child(open ? "▾" : "▸")));
+    }
+    if (open) {
+      const facts = [kind];
+      if (Number.isInteger(detail.exitCode)) facts.push("Exit " + detail.exitCode);
+      if (Number.isInteger(detail.durationMs)) facts.push(detail.durationMs + " ms");
+      node.child(div().text_size(11).text_color(t.muted).child(facts.join(" · ")));
+      if (detail.why) node.child(div().text_size(11).font_semibold().text_color(t.muted).child("WHY"));
+      node.child(div().text_size(12).child(detail.why || "No reason reported."));
+    }
+    return graph ? this.connected(t, node, i, i + 1 < count) : node;
   }
 
   activity(t, turn) {
@@ -374,8 +424,12 @@ export default class Tasks extends View {
     }, this.filterMenu, "Filter plans"));
     else if (actions.length) controls.child(div().font_semibold().child("Recent activity"));
     if (showViews) panel.child(controls.child(div().flex_1()).child(pin()));
-    if (hasPlans && this.filterMenu)
-      panel.child(bar().children(filters.map(f => button(f, f, () => this.selectFilter(f), this.filter === f).px(4))));
+    if (hasPlans && this.filterMenu) {
+      const choices = this.choices();
+      for (let i = 0; i < choices.length; i += 3)
+        panel.child(bar().children(choices.slice(i, i + 3).map(f =>
+          button(f, f, () => this.selectFilter(f), this.filter === f).px(4))));
+    }
     if (this.note) panel.child(div().text_color(t.blocked).child(this.note));
 
     const start = Math.floor(this.at / pageSize) * pageSize;
@@ -394,7 +448,7 @@ export default class Tasks extends View {
       const ordered = this.graph ? [...actions].reverse() : actions;
       ordered.forEach((item, i) => list.child(this.action(t, item, i, actions.length, this.graph)));
     } else {
-      if (data?.turn) list.child(this.activity(t, data.turn));
+      if (data?.turn && !hasPlans) list.child(this.activity(t, data.turn));
       if (state) list.child(div().text_color(t.muted).child(state));
       const reason = data?.reason || (!state && (this.filter === "Active" ? "No active tasks." : "No matching plans reported."));
       if (reason) list.child(div().pt(8).text_size(12).text_color(t.muted).child(reason));
@@ -424,13 +478,13 @@ export default class Tasks extends View {
     if (data && (row || data.session)) {
       const count = data.skills?.length || 0;
       const summary = count ? " · " + count + (count === 1 ? " skill" : " skills") : "";
-      const turn = row && data.turn ? " · " + data.turn.status : "";
+      const turn = hasPlans && data.turn ? " · " + data.turn.status : "";
       panel.child(button("activity", (this.activityOpen ? "▾  " : "▸  ") +
         "Session activity" + turn + summary, () => { this.activityOpen = !this.activityOpen; })
         .justify_start());
       if (this.activityOpen) {
-        const details = v_flex().id("activity-body").max_h(155).min_h(0).gap(4).overflow_y_scrollbar();
-        if (row && data.turn) details.child(this.activity(t, data.turn));
+        const details = v_flex().id("activity-body").max_h(220).min_h(0).gap(4).overflow_y_scrollbar();
+        if (hasPlans && data.turn) details.child(this.activity(t, data.turn));
         for (const skill of data.skills || []) details.child(div().text_color(t.mint).child(skill));
         if (!count) details.child(div().text_size(12).text_color(t.muted).child("Skill activity unavailable."));
         panel.child(details);

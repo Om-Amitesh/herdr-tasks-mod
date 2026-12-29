@@ -15,10 +15,16 @@ const code = readFileSync(new URL("./tasks/main.js", import.meta.url), "utf8")
 function harness() {
   const env = { focus: { terminal: "t1" }, hidden: false, calls: [], sleeps: [], draws: [],
     terms: ["t1", "t2"].map(address => ({ address, status: "idle", pid: 42, program: { key: "codex" } })) };
+  const attached = new WeakSet();
   function builder() {
     const calls = [];
     env.draws.push(calls);
     return new Proxy({}, { get: (_, key) => function (...args) {
+      assert.ok(!attached.has(this), "GPUI elements cannot change after attachment");
+      if (key === "child" && typeof args[0] === "object" && args[0] !== null) {
+        assert.ok(!attached.has(args[0]), "GPUI children can only be attached once");
+        attached.add(args[0]);
+      }
       calls.push([key, ...args]);
       return this;
     } });
@@ -60,7 +66,7 @@ test("filters preserve explicit cancelled steps and distinguish turn outcomes", 
   const data = ready(Object.keys(model.outcomes).map(o => plan(o, [step("a", "inProgress"), step("b", "cancelled")])));
   const decoded = model.decode(reply(data), {});
   const groups = model.filters.map(f => model.rowsFor(decoded, f));
-  assert.deepEqual(groups.map(group => group.length), [4, 2, 8, 14]);
+  assert.deepEqual(groups.map(group => group.length), [4, 2, 8, 14, 2]);
   assert.deepEqual(groups[2].map(r => r.step.status), Array(4).fill(["inProgress", "cancelled"]).flat());
   assert.equal(groups[2].some(r => r.current), false);
   assert.equal(model.statuses.cancelled[1], "Cancelled");
@@ -273,6 +279,8 @@ test("default graph has one progress meter, centered edges and a current-task sh
   assert.ok(ids().includes("progress-fill"));
   assert.ok(!ids().some(id=>id.startsWith("edge-")));
   h.key("f");
+  assert.equal(h.view.filter,"Active");
+  h.key("f");
   h.render();
   assert.ok(!ids().includes("progress-fill"));
 });
@@ -326,4 +334,46 @@ test("live actions use the connected graph without inventing checklist steps or 
   assert.ok(!ids().some(id=>id.startsWith("edge-")));
   assert.ok(labels().indexOf("Tool") < labels().indexOf("File edit"));
   assert.equal(h.scroll,0);
+});
+
+test("the latest checklist remains visible while a new turn emits only activity",async()=>{
+  const h=harness();
+  h.render();
+  h.calls[0].resolve(reply({...ready([plan("finished",[step("Ship","completed")]),plan("interrupted")]),
+    turn:{status:"Working",events:["Command · Completed"]}}));
+  await Promise.resolve();
+  h.render();
+  assert.equal(h.view.filter,"Latest");
+  assert.deepEqual(h.view.rows.map(r=>r.step.text),["Ship"]);
+  assert.ok(!h.draws.flat().some(([k,v])=>k==="child" && v==="Command"));
+  h.view.selectFilter("Interrupted");
+  assert.deepEqual(h.view.rows.map(r=>r.step.text),["interrupted"]);
+});
+
+test("action cards expand only on request and keep reasons attached to the right action",async()=>{
+  const h=harness();
+  h.render();
+  const turn={status:"Working",events:["Command · Started","Command · Completed"],details:[
+    {title:"npm test",why:"Run the offline suite."},{title:"git status",exitCode:0,durationMs:72}]};
+  h.calls[0].resolve(reply({...ready([]),turn}));
+  await Promise.resolve();
+  h.render();
+  const labels=()=>h.draws.flat().filter(([k,v])=>k==="child" && typeof v==="string").map(([,v])=>v);
+  const click=id=>{
+    const node=h.draws.find(calls=>calls.some(([k,v])=>k==="id" && v===id));
+    node.find(([k])=>k==="on_click")[1](null,h.cx);
+    h.render();
+  };
+  assert.ok(labels().includes("npm test"));
+  assert.ok(!labels().includes("Run the offline suite."));
+  click("action-0");
+  assert.ok(labels().includes("Run the offline suite."));
+  h.key("g");
+  h.render();
+  click("action-1");
+  assert.ok(labels().some(v=>v.includes("Exit 0") && v.includes("72 ms")));
+  assert.ok(!labels().includes("Run the offline suite."));
+  h.key("a");
+  h.render();
+  assert.ok(labels().includes("Run the offline suite."));
 });

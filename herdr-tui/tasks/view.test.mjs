@@ -11,12 +11,14 @@ test('filter outcomes without replacing step status', () => {
   const v = new View()
   const outcomes = ['active', 'waiting', 'finished', 'interrupted', 'cancelled', 'failed']
   v.update(ready(...outcomes.map(outcome => plan(outcome, [step(outcome, 'inProgress')]))))
-  for (const group of [outcomes.slice(0, 2), ['finished'], outcomes.slice(3), outcomes]) {
+  for (const group of [outcomes.slice(0, 1), outcomes.slice(0, 2), ['finished'], outcomes.slice(3), outcomes]) {
     assert.deepEqual(v.rows.map(row => row.plan.outcome), group)
     assert.equal(screen(v).match(/◉/g).length, group.length)
     v.key('f')
   }
   v.update(ready(plan('finished')))
+  assert.match(screen(v), /Latest · List · Finished/)
+  v.key('f')
   assert.match(screen(v), /No active tasks/)
   v.key('f')
   assert.match(screen(v), /Finished · 0\/1/)

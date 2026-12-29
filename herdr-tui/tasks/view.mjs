@@ -1,4 +1,4 @@
-const filters = ['Active', 'Finished', 'Interrupted', 'All']
+const filters = ['Active', 'Finished', 'Interrupted', 'All', 'Latest']
 const outcomes = {
   active: 'Active', waiting: 'Waiting', finished: 'Finished',
   incomplete: 'Incomplete', interrupted: '⊘ Interrupted', cancelled: '− Cancelled', failed: '✕ Failed',
@@ -47,13 +47,16 @@ export class View {
 
   update(data) {
     const previous = this.rows[this.index]
-    if (data.session !== this.data.session || data.source !== this.data.source) this.current()
+    if (data.session !== this.data.session || data.source !== this.data.source) {
+      this.filter = data.source === 'codex' ? 4 : 0
+      this.current()
+    }
     this.data = data
     this.rows = []
     if (data.state !== 'ready') return
-    for (const plan of data.plans) {
+    for (const plan of this.filter === 4 ? data.plans.slice(0, 1) : data.plans) {
       const group = ['active', 'waiting'].includes(plan.outcome) ? 0 : plan.outcome === 'finished' ? 1 : 2
-      if (this.filter !== 3 && this.filter !== group) continue
+      if (this.filter < 3 && this.filter !== group) continue
       const done = plan.steps.filter(s => s.status === 'completed').length
       const title = outcomes[plan.outcome] + ' · ' + done + '/' + plan.steps.length
       // An empty plan carries a turn outcome, never a synthetic step.
@@ -80,7 +83,7 @@ export class View {
   key(key) {
     if (key === 'g') this.graph = !this.graph
     if (key === 'f') {
-      this.filter = (this.filter + 1) % filters.length
+      this.filter = (this.filter + 1) % (this.data.source === 'codex' ? filters.length : 4)
       this.current()
       this.update(this.data)
     }
@@ -105,7 +108,7 @@ export class View {
     const row = rows[index]
     const filter = filters[this.filter]
     const mode = this.graph ? 'Graph' : 'List'
-    const scope = row && outcomes[row.plan.outcome] === filter ? '' : filter + ' · '
+    const scope = !data.plans?.length || (row && outcomes[row.plan.outcome] === filter) ? '' : filter + ' · '
     const header = [
       (pinned ? 'Pinned ' : 'Tasks ') + terminal + ' · ' + (data.source || '') + ' ' + (data.session || ''),
       scope + mode + (row ? ' · ' + row.title : ''),
@@ -117,7 +120,17 @@ export class View {
       header.push('█'.repeat(complete) + '░'.repeat(cells - complete) + ' ' + Math.floor(100 * row.done / total) + '%')
     }
     const turn = data.turn
-    const recent = turn?.events.length ? ['Recent activity', ...turn.events] : []
+    const actions = turn?.events.map((event,i) => {
+      const d = turn.details?.[i]
+      const summary = d?.title ? d.title + ' · ' + event.split(' · ')[1] : event
+      if (!this.detail || !d) return summary
+      const facts = []
+      if (Number.isInteger(d.exitCode)) facts.push('Exit ' + d.exitCode)
+      if (Number.isInteger(d.durationMs)) facts.push(d.durationMs + ' ms')
+      if (d.why) facts.push(d.why)
+      return [summary,...facts].join(' · ')
+    }) || []
+    const recent = actions.length ? ['Recent activity', ...actions] : []
     if (turn) {
       const latest = turn.latest && width >= 42 ? '   Latest · ' + turn.latest : ''
       header.push('Turn · ' + turn.status + latest)
@@ -143,7 +156,7 @@ export class View {
       this.offset = Math.min(this.offset, this.maxOffset)
       body = full.slice(this.offset, this.offset + size)
     } else if (!row) {
-      if (turn && recent.length) body.push(...(size < 3 ? turn.events.slice(0,1) : recent.slice(0,size-1)))
+      if (!data.plans?.length && turn && recent.length) body.push(...(size < 3 ? actions.slice(0,1) : recent.slice(0,size-1)))
       if (!data.reason || !turn)
         body.push(messages[data.state] || (this.filter ? 'No matching plans reported' : 'No active tasks'))
     } else {

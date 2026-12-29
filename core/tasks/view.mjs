@@ -17,11 +17,15 @@ function turnView({status, tokens, events}) {
     const date = new Date(timestamp);
     if (Number.isFinite(date.getTime())) turn.latest = date.toTimeString().slice(0,8);
   }
-  for (const {kind, state} of events.slice(0,5)) {
+  const details = [];
+  for (const {kind, state, detail} of events.slice(0,5)) {
     if (['Command','File edit','Search','Tool','Response','Skill'].includes(kind) &&
-        ['Started','Returned','Ended','Completed','Failed','Declined','Cancelled'].includes(state))
+        ['Started','Returned','Ended','Completed','Failed','Declined','Cancelled'].includes(state)) {
       turn.events.push(kind + ' · ' + state);
+      details.push(detail ?? {});
+    }
   }
+  if (details.some(d=>Object.keys(d).length)) turn.details = details;
   return turn;
 }
 

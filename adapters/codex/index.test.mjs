@@ -19,7 +19,7 @@ test('accept only acknowledged calls and keep the prior plan through a failed ed
   assert.equal(parse([...initial,write([]),ack('A','error')]).plans[0].steps.length,2);
   assert.equal(parse([start,write([task('x')]),ack('B')]).plans.length,0);
   assert.equal(parse([...initial,write([]),ack()]).plans.length,0);
-  assert.equal(parse([...initial,event('task_started',{turn_id:'new'})]).plans.length,0);
+  assert.equal(parse([...initial,event('task_started',{turn_id:'new'})]).plans[0].outcome,'incomplete');
 });
 
 test('new order, removal and addition replace previous state without retaining unrelated content',()=>{
@@ -71,7 +71,7 @@ test('reported tool results win over duplicate calls and unclassified output',()
     item({type:'custom_tool_call_output',call_id:'y',output:'private'}),
     event('item_completed',{item:{type:'UserMessage',id:'z',content:'private'}}),
     event('token_count',{info:{last_token_usage:{total_tokens:-10}}})]);
-  assert.deepEqual(result.turn,{status:'Working',events:['Tool · Returned','Command · Failed']});
+  assert.deepEqual(result.turn,{status:'Working',events:['Tool · Returned','Command · Failed'],details:[{},{title:'exec_command'}]});
   assert.ok(!JSON.stringify(result).includes('private'));
   assert.deepEqual(result.plans,[]);
 });
@@ -102,7 +102,7 @@ const checklist = '**Herdr Tasks**\n\n- [x] Read docs\n- [>] Test clients\n- [ ]
 const message = (text=checklist, fields={}, turn_id='T') => event('item_completed',{turn_id,
   item:{type:'AgentMessage',phase:'commentary',id:'a',content:[{type:'Text',text}],...fields}});
 
-test('explicit commentary replaces a checklist and stays scoped to its turn',()=>{
+test('explicit commentary replaces a checklist and survives a follow-up',()=>{
   const marked = message();
   const update = message('**Herdr Tasks**\n\n- [x] Check CI');
   assert.deepEqual(parse([start,marked]).plans[0].steps.map(s=>[s.text,s.status]),
@@ -110,7 +110,7 @@ test('explicit commentary replaces a checklist and stays scoped to its turn',()=
   const done = parse([start,marked,update,event('task_complete')]).plans[0];
   assert.equal(done.outcome,'finished');
   assert.deepEqual(done.steps.map(s=>s.text),['Check CI']);
-  assert.equal(parse([start,marked,event('task_started',{turn_id:'new'})]).plans.length,0);
+  assert.equal(parse([start,marked,event('task_started',{turn_id:'new'})]).plans.length,1);
   const opts = {partial:true,indexed:{turn_id:'T',status:'inProgress'}};
   assert.equal(parse([marked],opts).plans.length,1);
   assert.equal(parse([message(checklist,{},'old')],opts).plans.length,0);
@@ -134,4 +134,71 @@ test('never infer checklists from unrelated messages, tools or malformed blocks'
     assert.deepEqual(data.plans,[]);
     assert.doesNotMatch(JSON.stringify(data),/private|Test clients/);
   }
+});
+
+test('later turns keep finished and interrupted checklists without leaking old turn activity',()=>{
+  const lines=[...initial,event('turn_aborted'),event('task_started',{turn_id:'B'}),
+    write([task('ship','completed')]),ack(),event('task_complete',{turn_id:'B'}),
+    event('task_started',{turn_id:'C'}),item({type:'function_call',name:'exec_command',call_id:'new'})];
+  const data=parse(lines);
+  assert.deepEqual(data.plans.map(p=>[p.id,p.outcome]),[['B','finished'],['T','interrupted']]);
+  assert.deepEqual(data.turn,{status:'Working',events:['Command · Started'],details:[{title:'exec_command'}]});
+  assert.deepEqual(parse([...lines,write([]),ack()]).plans,[]);
+  assert.deepEqual(parse([...lines,write([]),ack('A','failed')]).plans,data.plans);
+});
+
+test('a later explicit list can update an earlier native list without duplicating it',()=>{
+  const data=parse([...initial,event('task_complete'),event('task_started',{turn_id:'B'}),
+    message('**Herdr Tasks**\n\n- [x] read\n- [x] test',{},'B'),event('task_complete',{turn_id:'B'})]);
+  assert.deepEqual(data.plans.map(p=>[p.id,p.outcome]),[['B','finished']]);
+});
+
+test('session history retains the most recent 32 distinct lists and isolates pending calls',()=>{
+  const lines=[];
+  for (let i=1;i<=35;i++) lines.push(event('task_started',{turn_id:String(i)}),
+    write([task(String(i),'completed')]),ack(),event('task_complete',{turn_id:String(i)}));
+  lines.push(write([task('unacknowledged')]),event('task_started',{turn_id:'next'}),ack());
+  const data=parse(lines);
+  assert.equal(data.plans.length,32);
+  assert.equal(data.plans[0].steps[0].text,'35');
+  assert.equal(data.plans.at(-1).steps[0].text,'4');
+});
+
+test('command details retain the reported justification and outcome without raw arguments',()=>{
+  const call = item({type:'function_call',name:'exec_command',call_id:'check',
+    arguments:JSON.stringify({cmd:'git status --short /private/work',justification:'Verify the checkout is clean.'})});
+  const end = event('item_completed',{item:{type:'CommandExecution',id:'check',status:'completed',
+    command:['/bin/zsh','-lc','git status --short /private/work'],exit_code:0,duration:{secs:1,nanos:250000000},
+    cwd:'/private/work',aggregated_output:'private'}});
+  const data=parse([start,call,end,ack('check','private')]);
+  assert.deepEqual(data.turn.details,[{title:'git status',why:'Verify the checkout is clean.',exitCode:0,durationMs:1250}]);
+  assert.doesNotMatch(JSON.stringify(data),/private|--short/);
+});
+
+test('command previews and explicit explanations fail closed on sensitive input',()=>{
+  const cases = [
+    ['export TMP=private; set -e; git diff -- private','git diff'],
+    ['npm test -- --token private','npm test'],['gh pr checks 45','gh pr checks'],
+    ['git -C /private/project diff','git'], ['echo private','Shell command'],
+    ['KEY=private npm run build','npm run build'],['python3 -c "private"','python3'],
+    ['curl -H "Authorization: Bearer private" https://private.example','curl'],
+    ['/private/tool private','Shell command']
+  ];
+  for (const [cmd,title] of cases) {
+    for (const justification of ['Read /private/data','Use token private','Email private@example.com','\x1bprivate','private'.repeat(40)]) {
+      const data=parse([start,item({type:'function_call',name:'exec_command',call_id:'x',
+        arguments:JSON.stringify({cmd,justification})})]);
+      assert.equal(data.turn.details[0].title,title);
+      assert.equal(data.turn.details[0].why,undefined);
+      assert.doesNotMatch(JSON.stringify(data),/private/);
+    }
+  }
+});
+
+test('tool previews identify Codex tools without copying inputs or inferring reasons',()=>{
+  const data=parse([start,item({type:'custom_tool_call',name:'exec',input:'private',call_id:'a'}),
+    item({type:'custom_tool_call_output',call_id:'a',output:'private'}),
+    event('item_completed',{item:{type:'AgentMessage',id:'m',phase:'commentary',content:[{type:'Text',text:'private'}]}})]);
+  assert.deepEqual(data.turn.details.map(d=>d.title),['Progress update','functions.exec']);
+  assert.doesNotMatch(JSON.stringify(data),/private|why/);
 });
