@@ -45,6 +45,17 @@ test('sessions with a shared cwd match the current title or an explicit ID, neve
   assert.equal(read('--session','../invalid').session,null);
 });
 
+test('Codex action prompts retain a unique title match and preserve ambiguity', t => {
+  const {read,sql} = fixture(t);
+  for (const marker of ['[ ! ]', '[ . ]']) {
+    const title = marker + ' Action Required | Review 1 | project';
+    assert.equal(read('--title',title).session,session(1));
+  }
+  assert.equal(read('--title','Unknown | Review 1 | project').session,null);
+  sql("UPDATE threads SET title='Review 1'");
+  assert.equal(read('--title','[ ! ] Action Required | Review 1 | project').session,null);
+});
+
 test('CLI to both clients preserves state through fresh reads with no new files',t=>{
   const {read,home} = fixture(t);
   const inventory = ()=>readdirSync(home,{recursive:true}).map(f=>f==='sessions'?f:readFileSync(join(home,f)).toString('base64'));
@@ -60,4 +71,106 @@ test('CLI to both clients preserves state through fresh reads with no new files'
     assert.equal(tui.rows[0].step.text,app[0].step.text);
   }
   assert.deepEqual(inventory(),before);
+});
+
+test('late attachment observes a planless Codex turn without exposing any raw content', t => {
+  const {read,home} = fixture(t);
+  const file = join(home,'sessions','rollout-'+session(1)+'.jsonl');
+  const msg = (type,extra={}) => ({type:'event_msg',payload:{type,turn_id:'demo',...extra}});
+  const rows = [
+    msg('task_started'),
+    {type:'response_item',payload:{type:'function_call',name:'exec_command',call_id:'a',arguments:JSON.stringify({cmd:'npm test -- private',justification:'Verify the preview.'})}},
+  ];
+  const tui = new View();
+  function snapshot() {
+    writeFileSync(file,rows.map(r => JSON.stringify(r)).join('\n')+'\n');
+    const data = read('--session',session(1));
+    assert.doesNotMatch(JSON.stringify(data),/private/);
+    assert.deepEqual(data.plans,[]);
+    const app = decode({code:0,stdout:JSON.stringify(data)},{});
+    assert.deepEqual(app.turn,data.turn);
+    assert.deepEqual(rowsFor(app,'Active'),[]);
+    tui.update(data);
+    assert.equal(tui.rows.length,0);
+    return tui.render(60,15,'t1',false).join('\n');
+  }
+  assert.doesNotMatch(snapshot(),/Recent activity|npm test · Started/);
+  rows.push({...msg('item_completed',{item:{id:'a',type:'CommandExecution',status:'failed',command:['private'],aggregated_output:'private'}}),timestamp:'2026-02-15T15:04:03.000Z'},
+    msg('token_count',{info:{last_token_usage:{total_tokens:32}}}));
+  const live = snapshot();
+  assert.match(live,/Turn · Working/);
+  assert.doesNotMatch(live,/Recent activity|npm test · Failed/);
+  assert.match(live,/32 tokens/);
+  assert.doesNotMatch(live,/Verify the preview/);
+  tui.key('return');
+  assert.match(snapshot(),/npm test · Failed.*Verify the preview/s);
+  assert.doesNotMatch(snapshot(),/Recent activity/);
+  tui.key('escape');
+  assert.match(live,/Latest · \d\d:\d\d:03/);
+  assert.doesNotMatch(live,/Started|Waiting for plan|0\/0/);
+  rows.push(msg('task_complete',{last_agent_message:'private'}));
+  assert.match(snapshot(),/Turn · Completed/);
+  rows.push(msg('task_started',{turn_id:'new'}));
+  assert.doesNotMatch(snapshot(),/Failed|32 tokens|Completed|Latest/);
+  tui.update(read('--session',session(2)));
+  assert.doesNotMatch(tui.render(60,15,'t2',false).join('\n'),/Command|32 tokens/);
+});
+
+test('a marked progress message reaches both clients without exposing adjacent prose',t=>{
+  const {home,read} = fixture(t);
+  const file = join(home,'sessions','rollout-'+session(1)+'.jsonl');
+  const update = text => ({type:'event_msg',payload:{type:'item_completed',turn_id:'demo',
+    item:{type:'AgentMessage',phase:'commentary',content:[{type:'Text',text}]}}});
+  const rows = [
+    {type:'event_msg',payload:{type:'task_started',turn_id:'demo'}},
+    update('private'),
+    update('**Herdr Tasks**\n\n- [x] Prepare data\n- [>] Check both clients'),
+    update('private follow-up')
+  ];
+  writeFileSync(file,rows.map(r=>JSON.stringify(r)).join('\n'));
+  const snapshot = read('--session',session(1));
+  const stdout = JSON.stringify(snapshot);
+  assert.doesNotMatch(stdout,/private|Herdr Tasks/);
+  const app = rowsFor(decode({code:0,stdout},{}),'Active');
+  assert.equal(app.length,2);
+  assert.equal(app[1].current,true);
+  const tui = new View();
+  tui.update(snapshot);
+  assert.match(tui.render(64,15,'demo',false).join('\n'),/› ◉ Check both clients/);
+});
+
+test('session lists survive restart and large later turns and stay isolated across terminals',t=>{
+  const {home,read} = fixture(t);
+  const file = join(home,'sessions','rollout-'+session(1)+'.jsonl');
+  const msg = (type,turn_id,extra={})=>JSON.stringify({type:'event_msg',payload:{type,turn_id,...extra}});
+  const first = readFileSync(file,'utf8').replace('in_progress','completed');
+  const later = [msg('task_complete','turn1'),msg('task_started','followup'),
+    JSON.stringify({type:'response_item',payload:{type:'message',content:'private'.repeat(350000)}}),
+    msg('item_completed','followup',{item:{type:'CommandExecution',id:'c',status:'completed'}})];
+  writeFileSync(file,first+later.join('\n')+'\n');
+  const tui=new View();
+  for (const n of [1,2,1]) {
+    const data=read('--session',session(n));
+    assert.equal(data.plans.length,1);
+    assert.equal(data.plans[0].outcome,n===1?'finished':'active');
+    assert.equal(data.turn.status,'Working');
+    const rows=rowsFor(decode({code:0,stdout:JSON.stringify(data)},{}),'Latest');
+    assert.equal(rows[0].step.text,'Task '+n);
+    tui.update(data);
+    assert.equal(tui.rows[0].step.text,'Task '+n);
+    assert.doesNotMatch(tui.render(60,15,'t1',false).join('\n'),/Command · Completed|private/);
+  }
+});
+
+test('marked checklists span read boundaries and older activity stays out of the feed',t=>{
+  const {home,read}=fixture(t);
+  const file=join(home,'sessions','rollout-'+session(1)+'.jsonl');
+  const start=JSON.stringify({type:'event_msg',payload:{type:'task_started',turn_id:'demo'}});
+  const update=JSON.stringify({type:'event_msg',payload:{type:'item_completed',turn_id:'demo',
+    item:{type:'AgentMessage',id:'a',phase:'commentary',content:[{type:'Text',text:'**Herdr Tasks**\n\n- [x] Check café'}]}}});
+  const pad=' '.repeat(1024*1024-start.length-2-Buffer.byteLength(update.split('é')[0])-1);
+  writeFileSync(file,[start,pad,update,' '.repeat(1024*1024+20),''].join('\n'));
+  const data=read('--session',session(1));
+  assert.equal(data.plans[0].steps[0].text,'Check café');
+  assert.deepEqual(data.turn.events,[]);
 });

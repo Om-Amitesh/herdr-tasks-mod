@@ -6,9 +6,21 @@ Use a disposable HOME, HERDR_APP_HOME and XDG directories for installation tests
 
 Before publishing, follow the [release checklist](../.agents/workflows/release.md). Record blocked tests separately from passes.
 
-## Local preview evidence
+For Codex without a plan, run `node tests/protocol/codex.mjs --activity`. Open both clients mid-turn against synthetic records. Check that no action feed, task graph or progress meter appears. A failed command can leave the turn working. End the turn, then switch sessions. Verify details clear, desktop sampling pauses when covered and the next visible read refreshes the snapshot.
 
-The same 48 tests passed on macOS arm64 and Linux Alpine with Node 20 and 22. The Linux runs used disposable containers. They did not run the native Herdr clients. The [Codex probe](../tests/protocol/README.md) is a separate opt-in check.
+## Tasks panel verification
+
+The 74-test suite passed in the checkout and the extracted npm package on macOS. A synthetic three-step checklist stayed visible while a follow-up turn worked. A separate synthetic Codex session without a checklist displayed an empty task area and a turn status. The desktop checks covered both themes and widths of 260 and 340 px.
+
+A separate local Codex App Server 0.180.0 check used a synthetic provider and enabled the plan tool. The server emitted `turn/plan/updated`. During the same turn the CLI reader returned the corresponding completed, in-progress and pending steps from the local rollout.
+
+For marked checklists, exercise both renderers with a synthetic assistant commentary item. Verify that unrelated text stays private, a later marked update replaces the full list and an acknowledged native plan takes priority in either order. Start a follow-up without a checklist and confirm **Latest** still shows the previous steps. Check older finished and interrupted lists, an explicit clear, a record crossing a chunk boundary, a new reader process and switching between sessions that share a directory.
+
+Exercise command previews with synthetic arguments and outputs that must stay hidden. Click the working turn status to inspect the current command. Test Enter in the TUI and A on desktop. Confirm the status does not expand into a list of events. Verify missing explanations stay unavailable.
+
+## Earlier preview evidence
+
+The original 48-test suite passed on macOS arm64 and Linux Alpine with Node 20 and 22. The Linux runs used disposable containers. They did not run the native Herdr clients. The [Codex probe](../tests/protocol/README.md) is a separate opt-in check.
 
 - Herdr App 0.1.21 and hc 0.1.23 rendered seven ordered steps from an interactive Codex 0.180.0 session with a local synthetic Responses endpoint. The test used `--no-daemon` and explicitly enabled the plan tool. Switching views, narrowing the panel to 260 px, changing appearance and interrupting the turn preserved the expected information. See [graph](images/desktop-graph.png) and [list](images/desktop-list.png).
 - Four concurrent daemon-backed CLI sessions in one checkout resolved to distinct IDs using titles and working directories. A title collision requires a pin. The offline integration suite checks ambiguity, session switching, both renderers and absence of new task files.

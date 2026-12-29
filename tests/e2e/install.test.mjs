@@ -22,7 +22,15 @@ test('desktop install is repeatable, preserves edits and removes only managed fi
   const {home,app,main,run,remove} = temp(t);
   const custom = join(app,'layouts/tasks.json');
   const code = join(app,'mods/tasks/main.js');
+  const toggle = join(app,'mods/tasks-toggle');
   run('--app');
+  const activity = join(home,'.local/share/herdr-tasks/adapters/codex/activity.mjs');
+  assert.ok(existsSync(activity));
+  const dots = join(app,'mods/tasks/dots.svg');
+  assert.equal(readFileSync(dots,'utf8'),readFileSync('herdr-app/tasks/dots.svg','utf8'));
+  assert.ok(existsSync(join(toggle,'main.js')));
+  assert.equal(JSON.parse(readFileSync(join(toggle,'mod.json'))).place,'none');
+  assert.equal(JSON.parse(readFileSync(custom)).floating[0].content.mod,'tasks-toggle');
   assert.ok(readFileSync(code,'utf8').includes(home));
   assert.equal(JSON.parse(readFileSync(custom)).children[0].hidden,true);
   writeFileSync(custom,'{"custom":true}');
@@ -32,6 +40,9 @@ test('desktop install is repeatable, preserves edits and removes only managed fi
   assert.equal(readFileSync(custom,'utf8'),'{"custom":true}');
   assert.equal(readFileSync(main,'utf8'),'{"type":"row","children":[]}');
   assert.ok(!existsSync(code));
+  assert.ok(!existsSync(dots));
+  assert.ok(!existsSync(activity));
+  assert.ok(!existsSync(toggle));
 });
 
 test('pre-existing personal layout stops installation before any runtime write',t=>{

@@ -11,12 +11,14 @@ test('filter outcomes without replacing step status', () => {
   const v = new View()
   const outcomes = ['active', 'waiting', 'finished', 'interrupted', 'cancelled', 'failed']
   v.update(ready(...outcomes.map(outcome => plan(outcome, [step(outcome, 'inProgress')]))))
-  for (const group of [outcomes.slice(0, 2), ['finished'], outcomes.slice(3), outcomes]) {
+  for (const group of [outcomes.slice(0, 1), outcomes.slice(0, 2), ['finished'], outcomes.slice(3), outcomes]) {
     assert.deepEqual(v.rows.map(row => row.plan.outcome), group)
     assert.equal(screen(v).match(/◉/g).length, group.length)
     v.key('f')
   }
   v.update(ready(plan('finished')))
+  assert.match(screen(v), /Latest · List · Finished/)
+  v.key('f')
   assert.match(screen(v), /No active tasks/)
   v.key('f')
   assert.match(screen(v), /Finished · 0\/1/)
@@ -27,6 +29,8 @@ test('compact graph, explicit cancellation, and completed steps in an active pla
   v.update(ready(plan('waiting', [step('a', 'completed'), step('b', 'inProgress'), step('c', 'cancelled'), step('d')])))
   assert.match(screen(v), /Waiting · 1\/4/)
   assert.doesNotMatch(screen(v), /─/)
+  assert.match(screen(v), /█+░+ 25%/)
+  assert.doesNotMatch(screen(v, 18, 7), /█/)
   v.key('g')
   assert.match(screen(v), /┌─✓ a\n› ├─◉ b\n  ├─− c\n  └─○ d/)
   v.key('down')
@@ -41,7 +45,7 @@ test('activity is scoped, sanitized, and accessible through details', () => {
   data.skills = [{ name: 'guide', action: 'loaded' }]
   v.update(data)
   v.key('return')
-  assert.match(screen(v), /Task skills\ncheck · invoked\n\nSession activity\nguide · loaded/)
+  assert.match(screen(v), /Task skills\ncheck · invoked\n\nSession skills\nguide · loaded/)
   assert.doesNotMatch(screen(v), /secret|\x1b|\nline/)
   v.key('escape')
   v.key('j')
@@ -63,7 +67,11 @@ test('track current, pause across reorder, scroll long labels, then resume', () 
   v.key('return')
   screen(v, 22, 9)
   v.key('end')
+  assert.match(screen(v, 22, 9), /tail/)
+  const end = v.offset
   v.key('pageup')
+  assert.ok(v.offset < end)
+  v.key('pagedown')
   assert.match(screen(v, 22, 9), /tail/)
   v.key('c')
   assert.match(screen(v, 22, 9), /› ◉ now/)

@@ -1,16 +1,16 @@
 # Herdr Tasks
 
-See a running Codex or OpenCode checklist alongside your terminal. Follow focus, pin a session, and switch between a list and a connected graph. This is a local preview. Both native clients were exercised on macOS. Linux coverage is limited to the offline suite.
+Follow Codex activity and Codex or OpenCode checklists alongside your terminal. Follow focus, pin a session, and switch between a list and a connected graph. This is a local preview. Both native clients were exercised on macOS. Linux coverage is limited to the offline suite.
 
 ![Herdr Tasks graph in a right panel beside Codex](docs/images/desktop-graph.png)
 
 The desktop screenshots use a real Codex CLI and synthetic local responses. [View the compact list in a light theme](docs/images/desktop-list.png).
 
-**Check your harness first.** A session can be working without publishing a checklist. Herdr Tasks never asks an agent to make a plan or changes its configuration.
+**No checklist?** Codex can still show turn status and reported token usage. Herdr Tasks leaves the checklist area empty until the agent supplies steps.
 
 | Source | What the panel can read |
 | --- | --- |
-| Codex CLI 0.180.0 | Successful `update_plan` calls in the current turn. In a fresh test profile the tool required `codex -c tools.update_plan.enabled=true`. This setting applies to that launch. Tool availability and actual use vary by model. |
+| Codex CLI 0.180.0 | Session checklists and current turn activity. Native `update_plan` calls take priority over explicitly marked progress messages. In a fresh test profile the tool required `codex -c tools.update_plan.enabled=true`. This setting applies to that launch. Tool availability and actual use vary by model. |
 | OpenCode 2.5.1 | Completed experimental `todowrite` calls. The tool is disabled by default. See [protocol limits](adapters/opencode/README.md). |
 
 ## Install from a checkout
@@ -23,7 +23,9 @@ Use Node.js 20.11+ and the SQLite CLI with JSON support. Install at least one ha
 
 This detects the desktop layout and the Herdr TUI executable. Use `./install.sh --app` or `./install.sh --tui` to add just one client. Re-run to update the installed clients. The installer writes a small runtime and an ownership receipt under `$XDG_DATA_HOME/herdr-tasks` (default `~/.local/share/herdr-tasks`). It leaves shipped layouts and key bindings alone.
 
-**Herdr App 0.1.21** requires hc. Switch to the new personal layout, then choose **Tasks: Toggle panel** from the palette.
+**Herdr App 0.1.21** requires hc. Switch to the **tasks** layout, then click **Tasks** at the right end of the tab strip to open or close the panel. The panel starts hidden. Layouts without a supported tab strip get a floating button on the right edge. The palette command **Tasks: Toggle panel** still works.
+
+If you installed an earlier version, run `./install.sh --app` again and switch back to **tasks**. The installer preserves [personal layout edits](herdr-app/README.md#personal-layouts). You can also open the panel from a terminal while it is hidden.
 
 ```sh
 herdr-app do layout.switch '{"name":"tasks"}'
@@ -38,9 +40,39 @@ herdr plugin action invoke herdr.tasks.open
 
 Close Tasks panes and switch back to the original desktop layout before removal. Keep the TUI server running for unlinking. From this checkout run `./uninstall.sh`. Modified personal layouts are preserved. If you edit installed code, back up your changes and restore the installed version before upgrading or uninstalling.
 
+## Follow Codex without a plan
+
+Focus a local Codex terminal or pin its session ID. Herdr Tasks reads session checklists and current turn activity, including when you open the panel mid-turn. No extra server, hook or planning flag is required for activity. If automatic matching is ambiguous, select the session explicitly.
+
+- **Turn** shows the execution state. A completed turn can still have an unfinished checklist.
+- **Turn details** can show one recognized tool or command during a working or waiting turn. The preview uses known words such as `git status` or `npm test`. “Returned” means the tool responded. Only an explicit status establishes success or failure.
+- **Last response** shows the latest reported token count for a single response, when available. It is neither a session total nor a progress estimate.
+
+Click the turn status or press A on desktop to see a reported reason, exit code and duration when available. In the TUI press Enter. The reader only uses explicit descriptions and justifications. It filters common sensitive patterns and omits arbitrary arguments and output. Treat the panel as private because an explanation or checklist may still contain sensitive text.
+
+Filters apply to checklists. With a checklist the desktop opens in Graph with a progress bar, connected steps and a **Go to current task** button. Select List for compact rows. Tool events never become task cards.
+
+## Publish a checklist from Codex
+
+Ask the agent to maintain a native plan. When the tool is unavailable, ask it to send a standalone progress message in this exact format, repeating the full checklist whenever a step changes.
+
+```text
+**Herdr Tasks**
+
+- [x] Prepare test data
+- [>] Verify both clients
+- [ ] Review the results
+```
+
+Use `[x]` for completed steps, `[>]` for at most one current step and `[ ]` for pending steps. Keep each label on one line, at most 240 characters. Leave out sensitive information. The heading, blank line and bullets are required. The heading and list are visible Codex progress messages. The mod draws inside Herdr and never writes into the Codex input box. Only a completed assistant commentary event with a matching turn ID qualifies. User prompts, ordinary messages, tool output and final answers cannot set steps.
+
+An acknowledged native plan takes priority within its turn. An accepted empty plan clears the displayed session history. A follow-up without a checklist keeps the previous list visible. This fallback requires the agent to send the marked message. Installation leaves Codex settings unchanged.
+
 ## Read a plan
 
-The default Active filter includes waiting plans. F cycles through Finished, Interrupted and All. G changes views, arrows move between steps, Enter expands details, C returns to current, R refreshes, and P pins or unpins. Desktop also supports clicking nodes. A connector shows order only. The Interrupted filter also includes incomplete turns. A turn that ends with unfinished steps is labeled Incomplete and preserves those steps.
+Codex opens on **Latest**, the most recent checklist for this session, even after another question or a restart. Earlier lists remain available under **Finished**, **Interrupted** or **All**. The reader keeps up to 32 lists and 2,000 steps, newest first. Consecutive lists with identical step names in the same order update in place. A turn without a plan updates only turn details.
+
+OpenCode opens on **Active**, which also includes waiting plans. F cycles through the available filters. G changes views, arrows move between steps, Enter expands details, C returns to current, R refreshes, and P pins or unpins. Desktop also supports clicking nodes. A connector shows order only. The Interrupted filter also includes incomplete turns. A turn that ends with unfinished steps is labeled Incomplete and preserves those steps.
 
 If automatic matching fails, copy a session ID and use **Paste ID** on desktop or press S and enter it in the terminal. Explicit IDs are preferable when titles collide. The panel only reads local sessions. The CLI can check a known ID without opening the UI.
 
@@ -49,7 +81,7 @@ node bin/tasks.mjs read --terminal t7
 node bin/tasks.mjs read --source codex --session "$CODEX_THREAD_ID"
 ```
 
-Replace the example terminal address with one from `hc ls --table`. Never post raw output from a private session. The panel reads bounded harness data in memory and keeps no task files. A skill belongs under **Session activity** unless the harness provides a reliable step link. Neither tested harness currently guarantees that link. No history is reconstructed after restart.
+Replace the example terminal address with one from `hc ls --table`. Never post raw output from a private session. The panel reads bounded harness data in memory and keeps no task files. A skill belongs under **Session skills** unless the harness provides a reliable step link. Neither tested harness currently guarantees that link. Codex history comes from the session file. OpenCode supplies its current checklist.
 
 ## Development
 

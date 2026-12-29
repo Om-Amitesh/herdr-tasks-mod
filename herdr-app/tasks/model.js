@@ -1,4 +1,4 @@
-export const filters = ["Active", "Finished", "Interrupted", "All"];
+export const filters = ["Active", "Finished", "Interrupted", "All", "Latest"];
 export const pageSize = 50;
 export const outcomes = {
   active: "Active", waiting: "Waiting", finished: "✓ Finished",
@@ -53,17 +53,26 @@ export function decode(result, t) {
     });
     plans.push({ id: p.id, outcome: p.outcome, steps });
   }
+  const turn = data.source === "codex" && data.state === "ready" ? data.turn : undefined;
   return { source: data.source, session: data.session, state: data.state,
+    turn: turn && {
+      status: turn.status,
+      ...(/^\d\d:\d\d:\d\d$/.test(turn.latest) ? { latest: turn.latest } : {}),
+      ...(Number.isSafeInteger(turn.tokens) ? { tokens: turn.tokens } : {}),
+      events: turn.events.slice(0, 5),
+      ...(turn.preview ? { preview: turn.preview } : {}),
+    },
     reason: typeof data.reason === "string" ? data.reason.slice(0, 300) : "",
     plans, skills: skills(data.skills) };
 }
 
 export function rowsFor(data, filter) {
   const rows = [];
-  for (const plan of data?.plans ?? []) {
+  const plans = data?.plans ?? [];
+  for (const plan of filter === "Latest" ? plans.slice(0, 1) : plans) {
     const live = ["active", "waiting"].includes(plan.outcome);
     const group = live ? "Active" : plan.outcome === "finished" ? "Finished" : "Interrupted";
-    if (filter !== "All" && filter !== group) continue;
+    if (filter !== "Latest" && filter !== "All" && filter !== group) continue;
     const done = plan.steps.filter(s => s.status === "completed").length;
     const seen = new Map();
     plan.steps.forEach((step, index) => {

@@ -1,4 +1,4 @@
-const filters = ['Active', 'Finished', 'Interrupted', 'All']
+const filters = ['Active', 'Finished', 'Interrupted', 'All', 'Latest']
 const outcomes = {
   active: 'Active', waiting: 'Waiting', finished: 'Finished',
   incomplete: 'Incomplete', interrupted: '⊘ Interrupted', cancelled: '− Cancelled', failed: '✕ Failed',
@@ -6,7 +6,7 @@ const outcomes = {
 const statuses = { cancelled: '− Cancelled', completed: '✓ Completed', pending: '○ To do', inProgress: '◉ In progress' }
 const messages = {
   disconnected: 'Disconnected · r retry', waiting: 'Waiting for plan updates',
-  unsupported: 'Unsupported source', loading: 'Reading plan…',
+  unsupported: 'Unsupported source', loading: 'Reading session…',
 }
 
 function clean(value) {
@@ -47,18 +47,21 @@ export class View {
 
   update(data) {
     const previous = this.rows[this.index]
-    if (data.session !== this.data.session || data.source !== this.data.source) this.current()
+    if (data.session !== this.data.session || data.source !== this.data.source) {
+      this.filter = data.source === 'codex' ? 4 : 0
+      this.current()
+    }
     this.data = data
     this.rows = []
     if (data.state !== 'ready') return
-    for (const plan of data.plans) {
+    for (const plan of this.filter === 4 ? data.plans.slice(0, 1) : data.plans) {
       const group = ['active', 'waiting'].includes(plan.outcome) ? 0 : plan.outcome === 'finished' ? 1 : 2
-      if (this.filter !== 3 && this.filter !== group) continue
+      if (this.filter < 3 && this.filter !== group) continue
       const done = plan.steps.filter(s => s.status === 'completed').length
       const title = outcomes[plan.outcome] + ' · ' + done + '/' + plan.steps.length
       // An empty plan carries a turn outcome, never a synthetic step.
       if (!plan.steps.length) this.rows.push({ plan, title })
-      plan.steps.forEach((step, i) => this.rows.push({ plan, title, step, i }))
+      plan.steps.forEach((step, i) => this.rows.push({ plan, title, step, i, done }))
     }
     if (this.follow) this.current()
     else {
@@ -80,7 +83,7 @@ export class View {
   key(key) {
     if (key === 'g') this.graph = !this.graph
     if (key === 'f') {
-      this.filter = (this.filter + 1) % filters.length
+      this.filter = (this.filter + 1) % (this.data.source === 'codex' ? filters.length : 4)
       this.current()
       this.update(this.data)
     }
@@ -103,10 +106,25 @@ export class View {
   render(width, height, terminal, pinned, input) {
     const { data, rows, index } = this
     const row = rows[index]
+    const filter = filters[this.filter]
+    const mode = this.graph ? 'Graph' : 'List'
+    const scope = !data.plans?.length || (row && outcomes[row.plan.outcome] === filter) ? '' : filter + ' · '
     const header = [
       (pinned ? 'Pinned ' : 'Tasks ') + terminal + ' · ' + (data.source || '') + ' ' + (data.session || ''),
-      filters[this.filter] + ' · ' + (this.graph ? 'Graph' : 'List') + (row ? ' · ' + row.title : ''),
+      scope + mode + (row ? ' · ' + row.title : ''),
     ]
+    if (row?.step && width >= 18 && height >= 10) {
+      const total = row.plan.steps.length
+      const cells = Math.min(width - 8, 60)
+      const complete = Math.floor(cells * row.done / total)
+      header.push('█'.repeat(complete) + '░'.repeat(cells - complete) + ' ' + Math.floor(100 * row.done / total) + '%')
+    }
+    const turn = data.turn
+    if (turn) {
+      const latest = turn.latest && width >= 42 ? '   Latest · ' + turn.latest : ''
+      header.push('Turn · ' + turn.status + latest)
+      if (turn.tokens != null && height >= 9) header.push('Last response · ' + turn.tokens + ' tokens')
+    }
     const footer = input != null ? ['Session ID (Enter/Esc)', '> ' + input.slice(-Math.max(1, width - 4))]
       : this.detail ? ['↑↓ scroll · Enter back']
       : ['f filter · g view · c current · ↵ details', 's session · p pin · [] pane · r refresh · q quit']
@@ -120,13 +138,23 @@ export class View {
         lines.push(statuses[row.step.status], row.step.text, '', 'Task skills')
         lines.push(...(row.step.skills?.length ? activity(row.step.skills) : ['No linked skill reported']))
       }
-      lines.push('', 'Session activity', ...(data.skills?.length ? activity(data.skills) : ['Skill activity unavailable']))
+      const action = turn?.preview
+      if (action && ['Working', 'Waiting'].includes(turn.status)) {
+        const facts = [action.title, action.state]
+        if (Number.isInteger(action.exitCode)) facts.push('Exit ' + action.exitCode)
+        if (Number.isInteger(action.durationMs)) facts.push(action.durationMs + ' ms')
+        lines.push(facts.join(' · '))
+        if (action.why) lines.push(action.why)
+      }
+      if (data.skills?.length) lines.push('', 'Session skills', ...activity(data.skills))
+      if (!lines.length) lines.push('No details available')
       const full = lines.flatMap(line => wrap(line, Math.max(2, width - 2)))
       this.maxOffset = Math.max(0, full.length - size)
       this.offset = Math.min(this.offset, this.maxOffset)
       body = full.slice(this.offset, this.offset + size)
     } else if (!row) {
-      body.push(messages[data.state] || (this.filter ? 'No matching plans reported' : 'No active tasks'))
+      if (!data.reason || !turn)
+        body.push(messages[data.state] || (this.filter ? 'No matching plans reported' : 'No active tasks'))
     } else {
       const start = Math.max(0, Math.min(rows.length - size, index - Math.floor(size / 2)))
       body = rows.slice(start, start + size).map(({ step, i, plan, title }, n) => {
@@ -142,9 +170,7 @@ export class View {
     if (data.reason && !this.detail && body.length < size) {
       body.push(...wrap(data.reason, Math.max(2, width - 2)).slice(0, size - body.length))
     }
-    if (!this.detail && body.length < size) {
-      body.push(data.skills?.length ? 'Session activity · ' + data.skills.length + ' (Enter)' : 'Skill activity unavailable')
-    }
+    if (!this.detail && body.length < size && data.skills?.length) body.push('Session skills · ' + data.skills.length + ' (Enter)')
     while (body.length < size) body.push('')
     return [...header, ...body, ...footer].slice(0, height).map(line =>
       wrap(line, Math.max(0, width - 2), true)[0])

@@ -21,6 +21,10 @@
     {
       "title": "Tasks: Go to current task",
       "command": "tasks.current"
+    },
+    {
+      "title": "Tasks: Toggle turn details",
+      "command": "tasks.latest"
     }
   ]
 }

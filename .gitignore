@@ -9,3 +9,5 @@ coverage/
 herdr-app/probe/
 herdr-app/tasks/gpui-kit.d.ts
 herdr-app/tasks/jsconfig.json
+herdr-app/tasks-toggle/gpui-kit.d.ts
+herdr-app/tasks-toggle/jsconfig.json

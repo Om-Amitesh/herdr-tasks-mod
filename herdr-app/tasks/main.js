@@ -1,4 +1,4 @@
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { checking, exec, focused, layout, nextCommand, run, terminals, theme, window } from "herdr";
 import { args, decode, filters, outcomes, pageSize, rowsFor, statuses, target } from "./model.js";
@@ -10,8 +10,34 @@ const messages = {
   disconnected: "Session disconnected.",
 };
 
-function visible() {
-  return window()?.visible && !layout()?.children?.find(n => n.id === "tasks")?.hidden;
+// Blend into the user's theme so status tints work in both light and dark layouts.
+function tint(base, ink, amount) {
+  if (![base, ink].every(s => /^#[0-9a-f]{6,8}$/i.test(s))) return base;
+  return "#" + [1, 3, 5].map(i => {
+    const a = parseInt(base.slice(i, i + 2), 16), b = parseInt(ink.slice(i, i + 2), 16);
+    return Math.round(a + (b - a) * amount).toString(16).padStart(2, "0");
+  }).join("");
+}
+
+function palette(t) {
+  const dark = parseInt(t.surface?.slice(3, 5), 16) < 128;
+  return {
+    ...t,
+    mint: dark ? "#8ce4c1" : "#12664e",
+    amber: dark ? "#ffd27a" : "#895009",
+    activeFill: dark ? "#a8e6cf" : "#18654f",
+    activeText: dark ? "#142b24" : "#ffffff",
+    track: tint(t.surface, t.foreground, 0.12),
+    desk: tint(t.surface, t.foreground, 0.035),
+  };
+}
+
+function sampling(status, data) {
+  return status === "working" || ((!status || status === "unknown") && data.turn?.status === "Working");
+}
+
+function panelHidden() {
+  return layout()?.children?.find(n => n.id === "tasks")?.hidden;
 }
 
 export default class Tasks extends View {
@@ -19,11 +45,10 @@ export default class Tasks extends View {
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
     this.filter = "Active";
-    this.graph = false;
+    this.graph = true;
     this.reset();
     if (checking()) {
       // Exercise graph nodes, details and scrolling during Herdr's one-render check.
-      this.graph = true;
       this.update({ plans: [{ id: "check", outcome: "active", steps: [
         { text: "Read plan", status: "completed", skills: [] },
         { text: "Render tasks", status: "inProgress", skills: ["test · loaded"] },
@@ -39,7 +64,8 @@ export default class Tasks extends View {
           this.graph = command === "graph";
           this.reveal();
         }
-        if (command === "current" && this.current >= 0) this.move(this.current);
+        if (command === "current") this.jump();
+        if (command === "latest") this.toggleTurn();
         cx.notify();
       }
     });
@@ -51,10 +77,17 @@ export default class Tasks extends View {
     this.identity = null;
     this.data = null;
     this.note = "";
+    this.filterMenu = false;
+    this.activityOpen = false;
     this.selectFilter(this.filter);
   }
 
+  choices() {
+    return this.data?.source === "codex" ? filters : filters.slice(0, 4);
+  }
+
   selectFilter(filter) {
+    this.filterMenu = false;
     this.filter = filter;
     this.follow = true;
     this.at = 0;
@@ -76,6 +109,10 @@ export default class Tasks extends View {
     if (this.follow && this.rows.length && (this.rows[this.at]?.key !== previous || found !== oldIndex)) this.reveal();
   }
 
+  jump() {
+    if (this.current >= 0) this.move(this.current);
+  }
+
   reveal() {
     this.scroll.scroll_to_item(this.at % pageSize);
   }
@@ -91,7 +128,7 @@ export default class Tasks extends View {
 
   sync(cx, force = false) {
     if (checking()) return;
-    if (!visible()) return this.reset();
+    if (panelHidden()) return this.reset();
     const t = target(focused(), terminals(), this.pin);
     const identity = JSON.stringify([t?.id, t?.pid, t?.source, t?.session, t?.gone]);
     if (identity !== this.identity) {
@@ -101,7 +138,13 @@ export default class Tasks extends View {
     }
     this.t = t;
     if (!t || t.remote || t.gone) return;
+    // A covered window still has a selected terminal. Keep the snapshot but
+    // pause polling until macOS presents the window again.
     const signal = JSON.stringify([t.status, t.turn]);
+    if (!force && !window()?.visible) {
+      this.signal = null;
+      return;
+    }
     if (this.request || (!force && signal === this.signal)) return;
     this.signal = signal;
     const token = this.request = {};
@@ -114,20 +157,22 @@ export default class Tasks extends View {
       }
       if (this.request !== token) return;
       this.request = null;
-      if (!visible()) return this.reset();
-      if (data.session !== this.data?.session) {
+      if (panelHidden()) return this.reset();
+      if (data.session !== this.data?.session || data.source !== this.data?.source) {
         this.data = null;
-        this.selectFilter(this.filter);
+        this.selectFilter(data.source === "codex" ? "Latest" : "Active");
       }
       this.update(data);
       cx.notify();
       // Status changes trigger reads through render. Only sample during a live turn.
-      if (t.status === "working" && data.state !== "unsupported") {
+      if (!window()?.visible) { this.signal = null; return; }
+      if (sampling(t.status, data) && data.state !== "unsupported") {
         await cx.sleep(800);
         if (this.data === data) {
-          if (!visible()) return this.reset();
+          if (panelHidden()) return this.reset();
+          if (!window()?.visible) { this.signal = null; return; }
           const now = target(focused(), terminals(), this.pin);
-          if (now?.status === "working") this.sync(cx, true);
+          if (now && sampling(now.status, data)) this.sync(cx, true);
         }
       }
     });
@@ -168,97 +213,200 @@ export default class Tasks extends View {
       case "end": this.move(this.rows.length - 1); break;
       case "enter": this.move(this.at, true); break;
       case "g": this.graph = !this.graph; this.reveal(); break;
-      case "f": this.selectFilter(filters[(filters.indexOf(this.filter) + 1) % filters.length]); break;
+      case "f": {
+        const choices = this.choices();
+        this.selectFilter(choices[(choices.indexOf(this.filter) + 1) % choices.length]);
+        break;
+      }
       case "p": this.togglePin(); break;
       case "v": this.paste(cx); break;
       case "r": this.sync(cx, true); break;
-      case "c": if (this.current >= 0) this.move(this.current); break;
-      case "escape": this.hide(); break;
+      case "c": this.jump(); break;
+      case "a": this.toggleTurn(); break;
+      case "escape": if (this.filterMenu) this.filterMenu = false; else this.hide(); break;
       default: return;
     }
     cx.stop_propagation();
     cx.notify();
   }
 
+  card(t, node, mark, label, detail, ink, strong, colored, selected = false) {
+    const border = strong ? ink : selected ? t.accent : colored ? tint(t.surface, ink, 0.56) : t.border;
+    node.px(12).py(9).border_1().border_color(border)
+      .bg(colored ? tint(t.surface, ink, strong ? 0.13 : 0.09) : t.surface);
+    const meta = h_flex().items_center().gap(6).text_size(11).font_semibold().text_color(ink)
+      .child(mark).child(label.toUpperCase()).child("·").child(detail);
+    return meta;
+  }
+
+  connected(t, node, i, arrow) {
+    const box = v_flex().w_full().flex_shrink_0().child(node);
+    if (this.graph && arrow) {
+      box.child(h_flex().id("edge-" + i).h(23).w_full().items_center().justify_center()
+        .text_color(t.muted).text_size(17).child("↓"));
+    }
+    return box;
+  }
+
   row(r, i, t) {
-    const { step, index, count, outcome, done } = r;
-    const [mark, label, color] = statuses[step.status];
+    const { step, index, count, current } = r;
+    const [mark, label] = statuses[step.status];
     const open = this.expanded === r.key;
     const selected = i === this.at;
-    const box = v_flex().w_full().flex_shrink_0().gap(4);
-    if (!index || i % pageSize === 0) {
-      box.child(div().py(6).font_semibold().text_color(t.muted)
-        .child(outcomes[outcome] + "  ·  " + done + " of " + count + " completed"));
-    }
-    const node = v_flex().id("task-" + i).gap(5).p(this.graph ? 10 : 6).rounded(7)
-      .bg(selected ? t.selected : this.graph ? t.raised : t.surface)
-      .cursor_pointer().hover(s => s.bg(t.hover))
+    const ink = current ? t.amber : step.status === "completed" ? t.mint : t.muted;
+    const colored = current || step.status === "completed";
+    const node = v_flex().id("task-" + i).gap(5).rounded(8).cursor_pointer()
+      .accessibility_label(label + " · " + step.text)
       .on_click((_, cx) => { this.handle.focus(); this.move(i, true); cx.notify(); });
-    const detail = mark + "  " + label + "   ·   " + (index + 1) + " / " + count;
-    if (this.graph) node.border_1().border_color(selected ? t.accent : t.border);
-    if (this.graph || open) node.child(div().text_size(11).text_color(t[color]).child(detail));
-    const line = h_flex().gap(7).w_full();
-    if (!this.graph) line.child(div().text_color(t[color]).child(mark));
-    const title = div().flex_1().min_w(0).child(step.text);
+    if (this.graph) {
+      const meta = this.card(t, node, mark, label, (index + 1) + " / " + count, ink, current, colored, selected);
+      node.hover(s => s.border_color(t.accent));
+      if (step.skills.length) meta.child("·").child(step.skills.length + (step.skills.length === 1 ? " skill" : " skills"));
+      node.child(meta);
+    } else {
+      node.px(7).py(6).bg(selected ? t.selected : t.surface).hover(s => s.bg(t.hover));
+    }
+    const line = h_flex().items_center().gap(8).w_full();
+    if (!this.graph) line.child(div().text_color(ink).child(mark));
+    const title = div().flex_1().min_w(0).text_size(13).child(step.text);
+    if (current) title.font_semibold();
     line.child(open ? title : title.truncate());
-    if (step.skills.length) line.child(div().text_size(11).text_color(t.accent)
+    if (!this.graph && step.skills.length) line.child(div().text_size(11).text_color(t.mint)
       .child(step.skills.length + (step.skills.length === 1 ? " skill" : " skills")));
     node.child(line);
     if (open) {
+      if (!this.graph) node.child(div().text_size(11).text_color(ink).child(label + " · " + (index + 1) + " / " + count));
       for (const text of step.skills.length ? step.skills : ["No linked skill reported"])
-        node.child(div().text_color(t.muted).text_size(12).child(text));
+        node.child(div().text_color(step.skills.length ? t.mint : t.muted).text_size(12).child(text));
     }
-    box.child(node);
-    if (this.graph && index + 1 < count) box.child(div().pl(14).text_color(t.dim).child("↓"));
+    return this.connected(t, node, i, index + 1 < count && (i + 1) % pageSize);
+  }
+
+  progress(t, row) {
+    const { done, count, outcome } = row;
+    const percent = Math.round(10000 * done / count) / 100;
+    const meter = h_flex().w_full().h(6).rounded(3).bg(t.track).overflow_hidden();
+    if (done) meter.child(div().id("progress-fill").h_full().w(percent + "%").rounded(3).bg(t.mint));
+    return v_flex().gap(7).flex_shrink_0()
+      .child(h_flex().items_center().text_size(12)
+        .child(div().font_semibold().child(outcomes[outcome]))
+        .child(div().flex_1())
+        .child(div().text_color(t.muted).child(done + " of " + count + " completed")))
+      .child(meter);
+  }
+
+  toggleTurn() {
+    if (this.data?.turn || this.data?.skills?.length) this.activityOpen = !this.activityOpen;
+  }
+
+  turnDetails(t, turn) {
+    const box = v_flex().gap(5).flex_shrink_0();
+    const info = text => div().text_size(12).text_color(t.muted).child(text);
+    const action = turn.preview;
+    if (action && ["Working","Waiting"].includes(turn.status)) {
+      box.child(div().font_semibold().child(action.title + " · " + action.state));
+      const facts = [];
+      if (Number.isInteger(action.exitCode)) facts.push("Exit " + action.exitCode);
+      if (Number.isInteger(action.durationMs)) facts.push(action.durationMs + " ms");
+      if (facts.length) box.child(info(facts.join(" · ")));
+      if (action.why) box.child(div().text_size(12).child(action.why));
+    }
+    if (turn.latest) box.child(info("Latest · " + turn.latest));
+    if (turn.tokens != null) box.child(info("Last response · " + turn.tokens + " tokens"));
     return box;
   }
 
   render(cx) {
     this.sync(cx);
-    const t = theme(), data = this.data, id = this.t?.id;
-    const button = (name, text, action, active = false) => div().id(name).px(4).py(5).rounded(6)
-      .cursor_pointer().text_size(12).text_color(active ? t.accent : t.foreground)
-      .bg(active ? t.selected : t.raised).hover(s => s.bg(t.hover))
-      .on_click((_, cx) => { this.handle.focus(); action(cx); cx.notify(); }).child(text);
-    const bar = () => h_flex().items_center().gap(4).flex_shrink_0();
-    const panel = v_flex().size_full().min_h(0).p(10).gap(8).bg(t.surface)
+    const t = palette(theme()), data = this.data, id = this.t?.id;
+    const bar = () => h_flex().items_center().gap(6).flex_shrink_0();
+    const button = (name, text, action, active = false, hint = text) =>
+      h_flex().id(name).h(27).px(8).rounded(6).items_center().justify_center()
+        .cursor_pointer().text_size(12).accessibility_label(hint).tooltip(hint)
+        .text_color(active ? t.activeText : t.foreground)
+        .bg(active ? t.activeFill : t.raised)
+        .hover(s => s.bg(active ? t.activeFill : t.hover))
+        .on_click((_, cx) => { this.handle.focus(); action(cx); cx.notify(); }).child(text);
+    const panel = v_flex().size_full().min_h(0).p(12).gap(10).bg(t.surface)
       .text_color(t.foreground).text_size(13).id("tasks").track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx));
-    panel.child(bar().child(div().flex_1().font_semibold().text_size(16).child("Tasks"))
-      .child(button("list", "List", () => { this.graph = false; this.reveal(); }, !this.graph))
-      .child(button("graph", "Graph", () => { this.graph = true; this.reveal(); }, this.graph))
-      .child(button("close", "×", () => this.hide())));
+    const hasPlans = !!data?.plans?.length;
     const session = data?.session || this.pin?.session;
-    panel.child(div().truncate().text_color(t.muted)
-      .child([id || "No terminal selected", data?.source || this.t?.source, session].filter(Boolean).join("  ·  ")));
-    panel.child(bar().child(button("pin", this.pin ? "Unpin" : "Pin", () => this.togglePin(), !!this.pin))
+    const pin = () => button("pin", this.pin ? "Unpin session" : "Pin session", () => this.togglePin(), !!this.pin);
+    const title = bar().child(div().flex_1().font_semibold().text_size(17).child("Tasks"));
+    if (hasPlans) title
+      .child(button("list", "List", () => { this.graph = false; this.reveal(); }, !this.graph))
+      .child(button("graph", "Graph", () => { this.graph = true; this.reveal(); }, this.graph));
+    else if (session) title.child(pin());
+    panel.child(title.child(button("close", "×", () => this.hide(), false, "Close Tasks")));
+    const source = data?.source || this.t?.source;
+    const identity = [source === "codex" ? "Codex" : source === "opencode" ? "OpenCode" : null, id,
+      session && session.length > 14 ? session.slice(0, 6) + "…" + session.slice(-4) : session].filter(Boolean).join(" · ");
+    const caption = div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted)
+      .child(identity || "No terminal selected");
+    if (session) caption.id("session").tooltip(session);
+    panel.child(bar().child(caption)
       .child(button("paste", "Paste ID", cx => this.paste(cx)))
-      .child(button("refresh", "Refresh", cx => this.sync(cx, true))));
-    panel.child(bar().children(filters.map(f => button(f, f, () => this.selectFilter(f), this.filter === f))));
-    if (this.note) panel.child(div().text_color(t.blocked).child(this.note));
-    const start = Math.floor(this.at / pageSize) * pageSize;
-    const navigation = bar();
-    if (this.current >= 0) navigation.child(button("current", "Go to current", () => this.move(this.current)));
-    if (start) navigation.child(button("prev", "←", () => this.move(start - 1)));
-    if (this.rows.length > pageSize) navigation.child(div().text_color(t.muted)
-      .child((start / pageSize + 1) + " / " + Math.ceil(this.rows.length / pageSize)));
-    if (start + pageSize < this.rows.length) navigation.child(button("next", "→", () => this.move(start + pageSize)));
-    if (this.current >= 0 || this.rows.length > pageSize) panel.child(navigation);
-    const list = v_flex().id("steps").flex_1().min_h(0).gap(4).overflow_y_scrollbar()
-      .track_scroll(this.scroll).on_scroll_wheel(() => { this.follow = false; });
-    this.rows.slice(start, start + pageSize).forEach((r, i) => list.child(this.row(r, start + i, t)));
-    const state = this.t?.remote ? "Local terminals only." : this.t?.gone ? messages.disconnected :
-      !id ? "Focus a terminal to see its tasks." : !data ? "Reading plan…" : messages[data.state];
-    if (state) list.child(div().text_color(t.muted).child(state));
-    if (data?.reason) list.child(div().text_color(t.muted).child(data.reason));
-    if (!state && !this.rows.length) list.child(div().text_color(t.muted)
-      .child(this.filter === "Active" ? "No active tasks." : "No matching plans reported."));
-    if (data?.skills?.length) {
-      list.child(div().pt(10).font_semibold().child("Session activity"));
-      for (const skill of data.skills) list.child(div().text_color(t.muted).child(skill));
-    } else if (data && !this.rows.some(r => r.step.skills.length)) {
-      list.child(div().pt(10).text_color(t.dim).child("Skill activity unavailable."));
+      .child(button("refresh", "↻", cx => this.sync(cx, true), false, "Refresh session")));
+    const controls = bar();
+    if (hasPlans) controls.child(button("filter", this.filter + "  ▾", () => {
+      this.filterMenu = !this.filterMenu;
+    }, this.filterMenu, "Filter plans"));
+    if (hasPlans) panel.child(controls.child(div().flex_1()).child(pin()));
+    if (hasPlans && this.filterMenu) {
+      const choices = this.choices();
+      for (let i = 0; i < choices.length; i += 3)
+        panel.child(bar().children(choices.slice(i, i + 3).map(f =>
+          button(f, f, () => this.selectFilter(f), this.filter === f).px(4))));
     }
-    return panel.child(list);
+    if (this.note) panel.child(div().text_color(t.blocked).child(this.note));
+
+    const start = Math.floor(this.at / pageSize) * pageSize;
+    const row = this.rows[this.at];
+    if (row) panel.child(this.progress(t, row));
+    const canvas = this.graph && row;
+    const list = v_flex().id("steps").flex_1().min_h(0).w_full().gap(canvas ? 0 : 4)
+      .overflow_y_scrollbar().track_scroll(this.scroll).on_scroll_wheel(() => { this.follow = false; });
+    const state = this.t?.remote ? "Local terminals only." : this.t?.gone ? messages.disconnected :
+      !id ? "Focus a terminal to see its tasks." : !data ? "Reading session…" : messages[data.state];
+    if (row) {
+      this.rows.slice(start, start + pageSize).forEach((r, i) => list.child(this.row(r, start + i, t)));
+    } else {
+      if (state) list.child(div().text_color(t.muted).child(state));
+      const reason = data?.reason || (!state && (this.filter === "Active" ? "No active tasks." : "No matching plans reported."));
+      if (reason) list.child(div().pt(8).text_size(12).text_color(t.muted).child(reason));
+    }
+    if (canvas) {
+      panel.child(v_flex().relative().flex_1().min_h(0).rounded(9).overflow_hidden()
+        .bg(t.desk).border_1().border_color(t.border)
+        .child(svg("mods/tasks/dots.svg").absolute().top(0).left(0).w(896).h(1280).text_color(t.foreground).opacity(0.15))
+        .child(list.p(12)));
+    } else panel.child(list);
+
+    const navigation = bar();
+    if (this.current >= 0 && (this.graph || !this.follow))
+      navigation.child(button("current", this.rows.length > pageSize ? "Current" : "Go to current task",
+        () => this.move(this.current), false, "Go to current task").flex_1());
+    if (this.rows.length > pageSize) {
+      if (start) navigation.child(button("prev", "←", () => this.move(start - 1), false, "Previous page"));
+      navigation.child(div().text_size(11).text_color(t.muted)
+        .child((start / pageSize + 1) + "/" + Math.ceil(this.rows.length / pageSize)));
+      if (start + pageSize < this.rows.length) navigation.child(button("next", "→", () => this.move(start + pageSize), false, "Next page"));
+    }
+    if ((this.current >= 0 && (this.graph || !this.follow)) || this.rows.length > pageSize) panel.child(navigation);
+    if (data?.turn || data?.skills?.length) {
+      const count = data.skills?.length || 0;
+      const summary = count ? " · " + count + (count === 1 ? " skill" : " skills") : "";
+      const label = data.turn ? "Turn · " + data.turn.status : "Session skills";
+      panel.child(button("activity", (this.activityOpen ? "▾  " : "▸  ") +
+        label + summary, () => this.toggleTurn()).justify_start());
+      if (this.activityOpen) {
+        const details = v_flex().id("activity-body").max_h(180).min_h(0).gap(4).overflow_y_scrollbar();
+        if (data.turn) details.child(this.turnDetails(t, data.turn));
+        for (const skill of data.skills || []) details.child(div().text_color(t.mint).child(skill));
+        panel.child(details);
+      }
+    }
+    return panel;
   }
 }

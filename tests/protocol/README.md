@@ -5,17 +5,22 @@ Run manually from the repository root with Node 20 or 22 and the installed CLI.
 ```sh
 node tests/protocol/codex.mjs
 node tests/protocol/codex.mjs --defaults
+node tests/protocol/codex.mjs --activity
 ```
 
-The first run sets `tools.update_plan.enabled=true` for the child process.
-The second leaves that option unset. Both use a fresh disposable directory
+The first two probes exercise planning. The first run sets `tools.update_plan.enabled=true` for the child process.
+The second leaves that option unset. All probes use a fresh disposable directory
 for HOME, CODEX_HOME, temporary files and working directory. A loopback
 Responses server supplies one synthetic tool call and a final message.
 The probe passes no credentials, prints only verification results on success
 and removes the directory in a finally block. A forced kill can leave an
 ignored `.probe-*` directory. Keep this check separate from `npm test`.
 
-## Observations
+## Activity without a checklist
+
+The third probe leaves planning disabled. The loopback provider requests a single `pwd` command in the disposable directory. The sandbox can deny the command. Before sending the final model response the probe reads the live session through the project CLI, verifying turn state, command outcome, synthetic usage and an empty plan list. It checks the completed turn again after the CLI exits. No server is needed by the installed mod.
+
+## Checklist observations
 
 In both runs the rollout under `sessions/` recorded two `response_item`
 rows. Read these fields inside each row's `payload`.
