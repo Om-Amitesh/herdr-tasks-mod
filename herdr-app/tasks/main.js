@@ -65,7 +65,7 @@ export default class Tasks extends View {
           this.reveal();
         }
         if (command === "current") this.jump();
-        if (command === "latest") this.toggleAction(0);
+        if (command === "latest") this.toggleTurn();
         cx.notify();
       }
     });
@@ -79,7 +79,6 @@ export default class Tasks extends View {
     this.note = "";
     this.filterMenu = false;
     this.activityOpen = false;
-    this.openAction = null;
     this.selectFilter(this.filter);
   }
 
@@ -100,7 +99,6 @@ export default class Tasks extends View {
   update(data) {
     const oldIndex = this.at;
     const previous = this.rows[oldIndex]?.key;
-    const oldCount = this.actions().length;
     this.data = data;
     this.rows = rowsFor(data, this.filter);
     this.current = this.rows.findIndex(r => r.current);
@@ -108,25 +106,15 @@ export default class Tasks extends View {
     this.at = found >= 0 ? found : Math.max(0, Math.min(this.at, this.rows.length - 1));
     if (this.follow && this.current >= 0) this.at = this.current;
     if (this.rows[this.at]?.key !== this.expanded) this.expanded = null;
-    if (this.follow && this.actions().length && this.actions().length !== oldCount) this.reveal();
     if (this.follow && this.rows.length && (this.rows[this.at]?.key !== previous || found !== oldIndex)) this.reveal();
-  }
-
-  actions() {
-    return this.data?.plans?.length ? [] : this.data?.turn?.events || [];
   }
 
   jump() {
     if (this.current >= 0) this.move(this.current);
-    else if (this.actions().length) {
-      this.follow = true;
-      this.reveal();
-    }
   }
 
   reveal() {
-    const count = this.actions().length;
-    this.scroll.scroll_to_item(count && this.graph ? count - 1 : this.at % pageSize);
+    this.scroll.scroll_to_item(this.at % pageSize);
   }
 
   move(index, expand = false) {
@@ -234,7 +222,7 @@ export default class Tasks extends View {
       case "v": this.paste(cx); break;
       case "r": this.sync(cx, true); break;
       case "c": this.jump(); break;
-      case "a": this.toggleAction(0); break;
+      case "a": this.toggleTurn(); break;
       case "escape": if (this.filterMenu) this.filterMenu = false; else this.hide(); break;
       default: return;
     }
@@ -307,80 +295,24 @@ export default class Tasks extends View {
       .child(meter);
   }
 
-  turnHeader(t, turn) {
-    const box = v_flex().gap(6).flex_shrink_0();
-    if (!turn) return box;
-    const color = turn.status === "Completed" ? t.mint : turn.status === "Working" ? t.amber : t.foreground;
-    const status = h_flex().items_center().gap(7).py(4)
-      .child(div().size(7).rounded(4).bg(color))
-      .child(div().flex_1().font_semibold().child("Turn · " + turn.status));
-    if (turn.latest) status.child(div().text_size(11).text_color(t.muted).child("Latest · " + turn.latest));
-    box.child(status);
-    if (turn.tokens != null)
-      box.child(div().text_size(12).text_color(t.muted).child("Last response · " + turn.tokens + " tokens"));
-    return box;
+  toggleTurn() {
+    if (this.data?.turn || this.data?.skills?.length) this.activityOpen = !this.activityOpen;
   }
 
-  actionKey(index) {
-    const turn = this.data?.turn;
-    return JSON.stringify([index, turn?.events[index], turn?.details?.[index]]);
-  }
-
-  toggleAction(index) {
-    if (!this.data?.turn?.events[index]) return;
-    if (this.data.plans.length) this.activityOpen = true;
-    const key = this.actionKey(index);
-    this.openAction = this.openAction === key ? null : key;
-    if (this.actions().length) this.scroll.scroll_to_item(this.graph ? this.actions().length - 1 - index : index);
-  }
-
-  action(t, item, i, count, graph) {
-    const [kind, result] = item.split(" · ");
-    // The wire format is newest first, even when the graph reverses its rows.
-    const index = graph ? count - 1 - i : i;
-    const detail = this.data.turn.details?.[index] || {};
-    const name = detail.title || kind;
-    const open = this.openAction === this.actionKey(index);
-    const started = result === "Started";
-    const ink = result === "Completed" ? t.mint : started ? t.amber :
-      result === "Failed" ? t.blocked : t.muted;
-    const node = v_flex().id("action-" + index).gap(5).rounded(8).flex_shrink_0().cursor_pointer()
-      .accessibility_label(name + " · " + result + (open ? " · Collapse" : " · Details"))
-      .on_click((_, cx) => {
-        this.handle.focus();
-        this.toggleAction(index);
-        cx.notify();
-      });
-    if (graph) {
-      const mark = { Started:"◉", Completed:"✓", Failed:"✕", Returned:"↩", Declined:"⊘", Cancelled:"−" };
-      const meta = this.card(t, node, mark[result] || "○", result, i === count - 1 ? "Latest" : "Action " + (i + 1),
-        ink, started, ink !== t.muted, open);
-      node.child(meta.child(div().flex_1()).child(open ? "▾" : "▸"));
-      node.hover(s => s.border_color(t.accent));
-      const title = div().text_size(13).child(name);
-      node.child(started ? title.font_semibold() : title);
-    } else {
-      node.px(10).py(8).bg(t.desk).hover(s => s.bg(t.hover))
-        .child(h_flex().items_center().gap(6)
-          .child(div().flex_1().min_w(0).truncate().child(name))
-          .child(div().text_size(12).text_color(ink).child(result))
-          .child(div().text_color(t.muted).child(open ? "▾" : "▸")));
+  turnDetails(t, turn) {
+    const box = v_flex().gap(5).flex_shrink_0();
+    const info = text => div().text_size(12).text_color(t.muted).child(text);
+    const action = turn.preview;
+    if (action && ["Working","Waiting"].includes(turn.status)) {
+      box.child(div().font_semibold().child(action.title + " · " + action.state));
+      const facts = [];
+      if (Number.isInteger(action.exitCode)) facts.push("Exit " + action.exitCode);
+      if (Number.isInteger(action.durationMs)) facts.push(action.durationMs + " ms");
+      if (facts.length) box.child(info(facts.join(" · ")));
+      if (action.why) box.child(div().text_size(12).child(action.why));
     }
-    if (open) {
-      const facts = [kind];
-      if (Number.isInteger(detail.exitCode)) facts.push("Exit " + detail.exitCode);
-      if (Number.isInteger(detail.durationMs)) facts.push(detail.durationMs + " ms");
-      node.child(div().text_size(11).text_color(t.muted).child(facts.join(" · ")));
-      if (detail.why) node.child(div().text_size(11).font_semibold().text_color(t.muted).child("WHY"));
-      node.child(div().text_size(12).child(detail.why || "No reason reported."));
-    }
-    return graph ? this.connected(t, node, i, i + 1 < count) : node;
-  }
-
-  activity(t, turn) {
-    const box = this.turnHeader(t, turn);
-    if (turn.events.length) box.child(div().pt(8).text_size(11).font_semibold().text_color(t.muted).child("RECENT ACTIVITY"));
-    turn.events.forEach((item, i) => box.child(this.action(t, item, i, turn.events.length, false)));
+    if (turn.latest) box.child(info("Latest · " + turn.latest));
+    if (turn.tokens != null) box.child(info("Last response · " + turn.tokens + " tokens"));
     return box;
   }
 
@@ -399,12 +331,10 @@ export default class Tasks extends View {
       .text_color(t.foreground).text_size(13).id("tasks").track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx));
     const hasPlans = !!data?.plans?.length;
-    const actions = this.actions();
-    const showViews = hasPlans || actions.length > 0;
     const session = data?.session || this.pin?.session;
     const pin = () => button("pin", this.pin ? "Unpin session" : "Pin session", () => this.togglePin(), !!this.pin);
     const title = bar().child(div().flex_1().font_semibold().text_size(17).child("Tasks"));
-    if (showViews) title
+    if (hasPlans) title
       .child(button("list", "List", () => { this.graph = false; this.reveal(); }, !this.graph))
       .child(button("graph", "Graph", () => { this.graph = true; this.reveal(); }, this.graph));
     else if (session) title.child(pin());
@@ -422,8 +352,7 @@ export default class Tasks extends View {
     if (hasPlans) controls.child(button("filter", this.filter + "  ▾", () => {
       this.filterMenu = !this.filterMenu;
     }, this.filterMenu, "Filter plans"));
-    else if (actions.length) controls.child(div().font_semibold().child("Recent activity"));
-    if (showViews) panel.child(controls.child(div().flex_1()).child(pin()));
+    if (hasPlans) panel.child(controls.child(div().flex_1()).child(pin()));
     if (hasPlans && this.filterMenu) {
       const choices = this.choices();
       for (let i = 0; i < choices.length; i += 3)
@@ -435,20 +364,14 @@ export default class Tasks extends View {
     const start = Math.floor(this.at / pageSize) * pageSize;
     const row = this.rows[this.at];
     if (row) panel.child(this.progress(t, row));
-    else if (actions.length) panel.child(this.turnHeader(t, data.turn));
-    const canvas = this.graph && (row || actions.length);
+    const canvas = this.graph && row;
     const list = v_flex().id("steps").flex_1().min_h(0).w_full().gap(canvas ? 0 : 4)
       .overflow_y_scrollbar().track_scroll(this.scroll).on_scroll_wheel(() => { this.follow = false; });
     const state = this.t?.remote ? "Local terminals only." : this.t?.gone ? messages.disconnected :
       !id ? "Focus a terminal to see its tasks." : !data ? "Reading session…" : messages[data.state];
     if (row) {
       this.rows.slice(start, start + pageSize).forEach((r, i) => list.child(this.row(r, start + i, t)));
-    } else if (actions.length) {
-      // Arrows follow event order. The compact feed shows the newest action first.
-      const ordered = this.graph ? [...actions].reverse() : actions;
-      ordered.forEach((item, i) => list.child(this.action(t, item, i, actions.length, this.graph)));
     } else {
-      if (data?.turn && !hasPlans) list.child(this.activity(t, data.turn));
       if (state) list.child(div().text_color(t.muted).child(state));
       const reason = data?.reason || (!state && (this.filter === "Active" ? "No active tasks." : "No matching plans reported."));
       if (reason) list.child(div().pt(8).text_size(12).text_color(t.muted).child(reason));
@@ -460,10 +383,6 @@ export default class Tasks extends View {
         .child(list.p(12)));
     } else panel.child(list);
 
-    if (actions.length && data.reason)
-      panel.child(div().text_size(12).text_color(t.muted).child(data.reason));
-    if (actions.length && this.graph)
-      panel.child(button("latest", "Go to latest action", () => this.jump()));
     const navigation = bar();
     if (this.current >= 0 && (this.graph || !this.follow))
       navigation.child(button("current", this.rows.length > pageSize ? "Current" : "Go to current task",
@@ -475,18 +394,16 @@ export default class Tasks extends View {
       if (start + pageSize < this.rows.length) navigation.child(button("next", "→", () => this.move(start + pageSize), false, "Next page"));
     }
     if ((this.current >= 0 && (this.graph || !this.follow)) || this.rows.length > pageSize) panel.child(navigation);
-    if (data && (row || data.session)) {
+    if (data?.turn || data?.skills?.length) {
       const count = data.skills?.length || 0;
       const summary = count ? " · " + count + (count === 1 ? " skill" : " skills") : "";
-      const turn = hasPlans && data.turn ? " · " + data.turn.status : "";
+      const label = data.turn ? "Turn · " + data.turn.status : "Session skills";
       panel.child(button("activity", (this.activityOpen ? "▾  " : "▸  ") +
-        "Session activity" + turn + summary, () => { this.activityOpen = !this.activityOpen; })
-        .justify_start());
+        label + summary, () => this.toggleTurn()).justify_start());
       if (this.activityOpen) {
-        const details = v_flex().id("activity-body").max_h(220).min_h(0).gap(4).overflow_y_scrollbar();
-        if (hasPlans && data.turn) details.child(this.activity(t, data.turn));
+        const details = v_flex().id("activity-body").max_h(180).min_h(0).gap(4).overflow_y_scrollbar();
+        if (data.turn) details.child(this.turnDetails(t, data.turn));
         for (const skill of data.skills || []) details.child(div().text_color(t.mint).child(skill));
-        if (!count) details.child(div().text_size(12).text_color(t.muted).child("Skill activity unavailable."));
         panel.child(details);
       }
     }

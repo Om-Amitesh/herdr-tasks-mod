@@ -71,7 +71,7 @@ test('reported tool results win over duplicate calls and unclassified output',()
     item({type:'custom_tool_call_output',call_id:'y',output:'private'}),
     event('item_completed',{item:{type:'UserMessage',id:'z',content:'private'}}),
     event('token_count',{info:{last_token_usage:{total_tokens:-10}}})]);
-  assert.deepEqual(result.turn,{status:'Working',events:['Tool · Returned','Command · Failed'],details:[{},{title:'exec_command'}]});
+  assert.deepEqual(result.turn,{status:'Working',events:['Tool · Returned','Command · Failed'],preview:{title:'exec_command',state:'Failed'}});
   assert.ok(!JSON.stringify(result).includes('private'));
   assert.deepEqual(result.plans,[]);
 });
@@ -142,7 +142,7 @@ test('later turns keep finished and interrupted checklists without leaking old t
     event('task_started',{turn_id:'C'}),item({type:'function_call',name:'exec_command',call_id:'new'})];
   const data=parse(lines);
   assert.deepEqual(data.plans.map(p=>[p.id,p.outcome]),[['B','finished'],['T','interrupted']]);
-  assert.deepEqual(data.turn,{status:'Working',events:['Command · Started'],details:[{title:'exec_command'}]});
+  assert.deepEqual(data.turn,{status:'Working',events:['Command · Started'],preview:{title:'exec_command',state:'Started'}});
   assert.deepEqual(parse([...lines,write([]),ack()]).plans,[]);
   assert.deepEqual(parse([...lines,write([]),ack('A','failed')]).plans,data.plans);
 });
@@ -171,7 +171,7 @@ test('command details retain the reported justification and outcome without raw 
     command:['/bin/zsh','-lc','git status --short /private/work'],exit_code:0,duration:{secs:1,nanos:250000000},
     cwd:'/private/work',aggregated_output:'private'}});
   const data=parse([start,call,end,ack('check','private')]);
-  assert.deepEqual(data.turn.details,[{title:'git status',why:'Verify the checkout is clean.',exitCode:0,durationMs:1250}]);
+  assert.deepEqual(data.turn.preview,{title:'git status',why:'Verify the checkout is clean.',exitCode:0,durationMs:1250,state:'Completed'});
   assert.doesNotMatch(JSON.stringify(data),/private|--short/);
 });
 
@@ -188,8 +188,8 @@ test('command previews and explicit explanations fail closed on sensitive input'
     for (const justification of ['Read /private/data','Use token private','Email private@example.com','\x1bprivate','private'.repeat(40)]) {
       const data=parse([start,item({type:'function_call',name:'exec_command',call_id:'x',
         arguments:JSON.stringify({cmd,justification})})]);
-      assert.equal(data.turn.details[0].title,title);
-      assert.equal(data.turn.details[0].why,undefined);
+      assert.equal(data.turn.preview.title,title);
+      assert.equal(data.turn.preview.why,undefined);
       assert.doesNotMatch(JSON.stringify(data),/private/);
     }
   }
@@ -199,6 +199,6 @@ test('tool previews identify Codex tools without copying inputs or inferring rea
   const data=parse([start,item({type:'custom_tool_call',name:'exec',input:'private',call_id:'a'}),
     item({type:'custom_tool_call_output',call_id:'a',output:'private'}),
     event('item_completed',{item:{type:'AgentMessage',id:'m',phase:'commentary',content:[{type:'Text',text:'private'}]}})]);
-  assert.deepEqual(data.turn.details.map(d=>d.title),['Progress update','functions.exec']);
+  assert.equal(data.turn.preview.title,'functions.exec');
   assert.doesNotMatch(JSON.stringify(data),/private|why/);
 });

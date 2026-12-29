@@ -60,7 +60,7 @@ export function decode(result, t) {
       ...(/^\d\d:\d\d:\d\d$/.test(turn.latest) ? { latest: turn.latest } : {}),
       ...(Number.isSafeInteger(turn.tokens) ? { tokens: turn.tokens } : {}),
       events: turn.events.slice(0, 5),
-      ...(Array.isArray(turn.details) ? { details: turn.details.slice(0, 5) } : {}),
+      ...(turn.preview ? { preview: turn.preview } : {}),
     },
     reason: typeof data.reason === "string" ? data.reason.slice(0, 300) : "",
     plans, skills: skills(data.skills) };

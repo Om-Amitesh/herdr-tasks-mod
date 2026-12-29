@@ -6,7 +6,7 @@ Follow Codex activity and Codex or OpenCode checklists alongside your terminal. 
 
 The desktop screenshots use a real Codex CLI and synthetic local responses. [View the compact list in a light theme](docs/images/desktop-list.png).
 
-**No checklist?** Codex can still show turn status, recent activity and reported token usage. Herdr Tasks never asks an agent to make a plan or changes its configuration.
+**No checklist?** Codex can still show turn status and reported token usage. Herdr Tasks leaves the checklist area empty until the agent supplies steps.
 
 | Source | What the panel can read |
 | --- | --- |
@@ -45,12 +45,12 @@ Close Tasks panes and switch back to the original desktop layout before removal.
 Focus a local Codex terminal or pin its session ID. Herdr Tasks reads session checklists and current turn activity, including when you open the panel mid-turn. No extra server, hook or planning flag is required for activity. If automatic matching is ambiguous, select the session explicitly.
 
 - **Turn** shows the execution state. A completed turn can still have an unfinished checklist.
-- **Recent activity** shows up to five reported actions. Graph connects them in time order. List and the TUI put the newest action first. “Returned” means the tool responded. Only an explicit status establishes success or failure. Recognized actions show a short preview such as `git status` or `npm test`. The reader uses known command words and tool names. It omits arbitrary arguments and output. **Latest** shows the local time of the newest displayed action when Codex timestamps it.
+- **Turn details** can show one recognized tool or command during a working or waiting turn. The preview uses known words such as `git status` or `npm test`. “Returned” means the tool responded. Only an explicit status establishes success or failure.
 - **Last response** shows the latest reported token count for a single response, when available. It is neither a session total nor a progress estimate.
 
-Click an action or press A on desktop to see the reported reason, exit code and duration when available. In the TUI press Enter and scroll to **Recent activity**. The reader only uses explicit descriptions and justifications. It filters common sensitive patterns and leaves unknown tools generic. A missing explanation stays unavailable. Treat the panel as private because an explicit explanation or checklist may still contain sensitive text.
+Click the turn status or press A on desktop to see a reported reason, exit code and duration when available. In the TUI press Enter. The reader only uses explicit descriptions and justifications. It filters common sensitive patterns and omits arbitrary arguments and output. Treat the panel as private because an explanation or checklist may still contain sensitive text.
 
-Filters apply to checklists. With a checklist the desktop opens in Graph with a progress bar, connected steps and a **Go to current task** button. Select List for compact rows. Expand **Session activity** for recent actions. In the TUI, press Enter for recent activity when a checklist fills the pane. When the session has actions but no checklist, the desktop shows those actions in Graph or List. **Go to latest action** follows the newest event. Progress percentages require a checklist.
+Filters apply to checklists. With a checklist the desktop opens in Graph with a progress bar, connected steps and a **Go to current task** button. Select List for compact rows. Tool events never become task cards.
 
 ## Publish a checklist from Codex
 
@@ -70,7 +70,7 @@ An acknowledged native plan takes priority within its turn. An accepted empty pl
 
 ## Read a plan
 
-Codex opens on **Latest**, the most recent checklist for this session, even after another question or a restart. Earlier lists remain available under **Finished**, **Interrupted** or **All**. The reader keeps up to 32 lists and 2,000 steps, newest first. Consecutive lists with identical step names in the same order update in place. A turn without a plan changes only the activity feed.
+Codex opens on **Latest**, the most recent checklist for this session, even after another question or a restart. Earlier lists remain available under **Finished**, **Interrupted** or **All**. The reader keeps up to 32 lists and 2,000 steps, newest first. Consecutive lists with identical step names in the same order update in place. A turn without a plan updates only turn details.
 
 OpenCode opens on **Active**, which also includes waiting plans. F cycles through the available filters. G changes views, arrows move between steps, Enter expands details, C returns to current, R refreshes, and P pins or unpins. Desktop also supports clicking nodes. A connector shows order only. The Interrupted filter also includes incomplete turns. A turn that ends with unfinished steps is labeled Incomplete and preserves those steps.
 
@@ -81,7 +81,7 @@ node bin/tasks.mjs read --terminal t7
 node bin/tasks.mjs read --source codex --session "$CODEX_THREAD_ID"
 ```
 
-Replace the example terminal address with one from `hc ls --table`. Never post raw output from a private session. The panel reads bounded harness data in memory and keeps no task files. A skill belongs under **Session activity** unless the harness provides a reliable step link. Neither tested harness currently guarantees that link. Codex history comes from the session file. OpenCode supplies its current checklist.
+Replace the example terminal address with one from `hc ls --table`. Never post raw output from a private session. The panel reads bounded harness data in memory and keeps no task files. A skill belongs under **Session skills** unless the harness provides a reliable step link. Neither tested harness currently guarantees that link. Codex history comes from the session file. OpenCode supplies its current checklist.
 
 ## Development
 

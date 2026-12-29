@@ -120,17 +120,6 @@ export class View {
       header.push('█'.repeat(complete) + '░'.repeat(cells - complete) + ' ' + Math.floor(100 * row.done / total) + '%')
     }
     const turn = data.turn
-    const actions = turn?.events.map((event,i) => {
-      const d = turn.details?.[i]
-      const summary = d?.title ? d.title + ' · ' + event.split(' · ')[1] : event
-      if (!this.detail || !d) return summary
-      const facts = []
-      if (Number.isInteger(d.exitCode)) facts.push('Exit ' + d.exitCode)
-      if (Number.isInteger(d.durationMs)) facts.push(d.durationMs + ' ms')
-      if (d.why) facts.push(d.why)
-      return [summary,...facts].join(' · ')
-    }) || []
-    const recent = actions.length ? ['Recent activity', ...actions] : []
     if (turn) {
       const latest = turn.latest && width >= 42 ? '   Latest · ' + turn.latest : ''
       header.push('Turn · ' + turn.status + latest)
@@ -149,14 +138,21 @@ export class View {
         lines.push(statuses[row.step.status], row.step.text, '', 'Task skills')
         lines.push(...(row.step.skills?.length ? activity(row.step.skills) : ['No linked skill reported']))
       }
-      if (recent.length) lines.push(...recent)
-      lines.push('', 'Session activity', ...(data.skills?.length ? activity(data.skills) : ['Skill activity unavailable']))
+      const action = turn?.preview
+      if (action && ['Working', 'Waiting'].includes(turn.status)) {
+        const facts = [action.title, action.state]
+        if (Number.isInteger(action.exitCode)) facts.push('Exit ' + action.exitCode)
+        if (Number.isInteger(action.durationMs)) facts.push(action.durationMs + ' ms')
+        lines.push(facts.join(' · '))
+        if (action.why) lines.push(action.why)
+      }
+      if (data.skills?.length) lines.push('', 'Session skills', ...activity(data.skills))
+      if (!lines.length) lines.push('No details available')
       const full = lines.flatMap(line => wrap(line, Math.max(2, width - 2)))
       this.maxOffset = Math.max(0, full.length - size)
       this.offset = Math.min(this.offset, this.maxOffset)
       body = full.slice(this.offset, this.offset + size)
     } else if (!row) {
-      if (!data.plans?.length && turn && recent.length) body.push(...(size < 3 ? actions.slice(0,1) : recent.slice(0,size-1)))
       if (!data.reason || !turn)
         body.push(messages[data.state] || (this.filter ? 'No matching plans reported' : 'No active tasks'))
     } else {
@@ -174,9 +170,7 @@ export class View {
     if (data.reason && !this.detail && body.length < size) {
       body.push(...wrap(data.reason, Math.max(2, width - 2)).slice(0, size - body.length))
     }
-    if (!this.detail && body.length < size) {
-      body.push(data.skills?.length ? 'Session activity · ' + data.skills.length + ' (Enter)' : 'Skill activity unavailable')
-    }
+    if (!this.detail && body.length < size && data.skills?.length) body.push('Session skills · ' + data.skills.length + ' (Enter)')
     while (body.length < size) body.push('')
     return [...header, ...body, ...footer].slice(0, height).map(line =>
       wrap(line, Math.max(0, width - 2), true)[0])

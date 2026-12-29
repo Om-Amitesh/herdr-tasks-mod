@@ -23,7 +23,7 @@
       "command": "tasks.current"
     },
     {
-      "title": "Tasks: Toggle latest action details",
+      "title": "Tasks: Toggle turn details",
       "command": "tasks.latest"
     }
   ]

@@ -248,7 +248,7 @@ test("a covered desktop keeps the selected turn, pauses sampling and refreshes o
   assert.equal(h.view.t.id,"t1");
   assert.deepEqual(h.view.data.turn,turn);
   const labels = h.draws.flat().filter(([key])=>key==="child").map(([,text])=>text);
-  assert.ok(labels.includes("Turn · Working") && labels.includes("Command") && labels.includes("STARTED"));
+  assert.ok(labels.some(label=>typeof label==="string" && label.includes("Turn · Working")));
   assert.ok(!labels.includes("No active tasks."));
   assert.ok(!h.draws.flat().some(([k,v])=>k==="id" && ["filter","progress-fill"].includes(v)));
   h.visible = true;
@@ -312,28 +312,21 @@ test("filter menu dismisses before the panel and activity expands under a checkl
   assert.ok(!find("task-0"));
 });
 
-test("live actions use the connected graph without inventing checklist steps or progress", async () => {
+test("a planless turn never renders recent actions as a list or graph", async () => {
   const h = harness();
   h.render();
   h.calls[0].resolve(reply({...ready([]), turn:{status:"Working",latest:"12:45:00",
     events:["Tool · Started","Command · Failed","File edit · Completed"]}}));
   await Promise.resolve();
-  h.render();
-  const ids = () => h.draws.flat().filter(([k])=>k==="id").map(([,v])=>v);
-  const labels = () => h.draws.flat().filter(([k,v])=>k==="child" && typeof v==="string").map(([,v])=>v);
-  assert.deepEqual(h.view.rows,[]);
-  assert.equal(ids().filter(id=>id.startsWith("edge-")).length,2);
-  assert.ok(ids().includes("latest") && !ids().includes("filter"));
-  assert.ok(!ids().some(id=>id.startsWith("task-") || id==="progress-fill"));
-  assert.ok(labels().indexOf("File edit") < labels().indexOf("Tool"));
-  assert.ok(labels().includes("FAILED") && labels().includes("STARTED"));
-  h.key("c");
-  assert.equal(h.scroll,2);
-  h.key("g");
-  h.render();
-  assert.ok(!ids().some(id=>id.startsWith("edge-")));
-  assert.ok(labels().indexOf("Tool") < labels().indexOf("File edit"));
-  assert.equal(h.scroll,0);
+  for (const key of ["g","a"]) {
+    h.key(key);
+    h.render();
+    assert.deepEqual(h.view.rows,[]);
+    const ids = h.draws.flat().filter(([k])=>k==="id").map(([,v])=>v);
+    const labels = h.draws.flat().filter(([k,v])=>k==="child" && typeof v==="string").map(([,v])=>v);
+    assert.ok(!ids.some(id=>/^(action-|edge-|task-|progress-fill|latest|graph|list|filter)/.test(id)));
+    assert.doesNotMatch(labels.join(" "),/recent activity|File edit|Tool|Command/i);
+  }
 });
 
 test("the latest checklist remains visible while a new turn emits only activity",async()=>{
@@ -350,30 +343,24 @@ test("the latest checklist remains visible while a new turn emits only activity"
   assert.deepEqual(h.view.rows.map(r=>r.step.text),["interrupted"]);
 });
 
-test("action cards expand only on request and keep reasons attached to the right action",async()=>{
+test("working turn status reveals one command on demand and hides it again",async()=>{
   const h=harness();
   h.render();
-  const turn={status:"Working",events:["Command · Started","Command · Completed"],details:[
-    {title:"npm test",why:"Run the offline suite."},{title:"git status",exitCode:0,durationMs:72}]};
+  const turn={status:"Working",events:["Command · Started","Command · Completed"],
+    preview:{title:"npm test",state:"Started",why:"Run the offline suite.",exitCode:0,durationMs:72}};
   h.calls[0].resolve(reply({...ready([]),turn}));
   await Promise.resolve();
   h.render();
   const labels=()=>h.draws.flat().filter(([k,v])=>k==="child" && typeof v==="string").map(([,v])=>v);
-  const click=id=>{
-    const node=h.draws.find(calls=>calls.some(([k,v])=>k==="id" && v===id));
-    node.find(([k])=>k==="on_click")[1](null,h.cx);
-    h.render();
-  };
-  assert.ok(labels().includes("npm test"));
   assert.ok(!labels().includes("Run the offline suite."));
-  click("action-0");
-  assert.ok(labels().includes("Run the offline suite."));
-  h.key("g");
+  const node=h.draws.find(calls=>calls.some(([k,v])=>k==="id" && v==="activity"));
+  node.find(([k])=>k==="on_click")[1](null,h.cx);
   h.render();
-  click("action-1");
+  assert.ok(labels().some(v=>v.includes("npm test")));
+  assert.ok(labels().includes("Run the offline suite."));
   assert.ok(labels().some(v=>v.includes("Exit 0") && v.includes("72 ms")));
-  assert.ok(!labels().includes("Run the offline suite."));
+  assert.doesNotMatch(labels().join(" "),/recent activity/i);
   h.key("a");
   h.render();
-  assert.ok(labels().includes("Run the offline suite."));
+  assert.ok(!labels().includes("Run the offline suite."));
 });

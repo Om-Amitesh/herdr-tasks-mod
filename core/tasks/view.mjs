@@ -17,15 +17,19 @@ function turnView({status, tokens, events}) {
     const date = new Date(timestamp);
     if (Number.isFinite(date.getTime())) turn.latest = date.toTimeString().slice(0,8);
   }
-  const details = [];
+  let wrapper;
   for (const {kind, state, detail} of events.slice(0,5)) {
     if (['Command','File edit','Search','Tool','Response','Skill'].includes(kind) &&
         ['Started','Returned','Ended','Completed','Failed','Declined','Cancelled'].includes(state)) {
       turn.events.push(kind + ' · ' + state);
-      details.push(detail ?? {});
+      // Prefer the command inside a tool wrapper to the wrapper itself.
+      if (!turn.preview && detail?.title && kind !== 'Response') {
+        if (detail.title === 'functions.exec') wrapper ??= {...detail,state};
+        else turn.preview = {...detail,state};
+      }
     }
   }
-  if (details.some(d=>Object.keys(d).length)) turn.details = details;
+  if (!turn.preview && wrapper) turn.preview = wrapper;
   return turn;
 }
 

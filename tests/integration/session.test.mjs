@@ -94,16 +94,17 @@ test('late attachment observes a planless Codex turn without exposing any raw co
     assert.equal(tui.rows.length,0);
     return tui.render(60,15,'t1',false).join('\n');
   }
-  assert.match(snapshot(),/npm test · Started/);
+  assert.doesNotMatch(snapshot(),/Recent activity|npm test · Started/);
   rows.push({...msg('item_completed',{item:{id:'a',type:'CommandExecution',status:'failed',command:['private'],aggregated_output:'private'}}),timestamp:'2026-02-15T15:04:03.000Z'},
     msg('token_count',{info:{last_token_usage:{total_tokens:32}}}));
   const live = snapshot();
   assert.match(live,/Turn · Working/);
-  assert.match(live,/npm test · Failed/);
+  assert.doesNotMatch(live,/Recent activity|npm test · Failed/);
   assert.match(live,/32 tokens/);
   assert.doesNotMatch(live,/Verify the preview/);
   tui.key('return');
-  assert.match(snapshot(),/Verify the preview/);
+  assert.match(snapshot(),/npm test · Failed.*Verify the preview/s);
+  assert.doesNotMatch(snapshot(),/Recent activity/);
   tui.key('escape');
   assert.match(live,/Latest · \d\d:\d\d:03/);
   assert.doesNotMatch(live,/Started|Waiting for plan|0\/0/);
