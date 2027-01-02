@@ -1,13 +1,13 @@
 import { emitKeypressEvents } from 'node:readline'
 import { View } from './view.mjs'
-import { args, json, subscribe, target, pinnedTarget } from './host.mjs'
+import { applyPin, args, json, subscribe, target, pinnedTarget } from './host.mjs'
 
 const { stdin, stdout, env } = process
 const herdr = env.HERDR_BIN_PATH || 'herdr'
 const origin = JSON.parse(env.HERDR_PLUGIN_CONTEXT_JSON || '{}').focused_pane_id
 const view = new View()
 let panes = [], selected, pin, input, watchId, stop, timer, retry, controller, pending
-let last = '', identity, lastFocus = origin
+let last = '', lastFocus = origin
 
 function draw() {
   const rows = view.render(stdout.columns, stdout.rows, selected?.pane_id || '—', !!pin, input)
@@ -76,18 +76,8 @@ async function refresh() {
     const processInfo = await json(herdr, ['pane', 'process-info', '--pane', selected.pane_id], signal)
       .then(response => response.result.process_info).catch(() => undefined)
     signal.throwIfAborted()
-    const current = target(selected, processInfo)
-    if (pin) {
-      current.session = pin.session
-      current.source = pin.source
-      current.sessionPath = pin.sessionPath
-      // The reader validates a live leaf against the pinned UUID. A frozen
-      // binding would otherwise hide later branch changes in the same session.
-      if (pin.source !== 'pi') current.binding = undefined
-    }
-    const key = JSON.stringify([current.terminal, current.source, current.session, current.sessionPath, current.binding, current.pid])
-    if (identity !== key) show({ state: 'loading' })
-    identity = key
+    const current = applyPin(target(selected, processInfo), pin)
+    if (view.select(current)) draw()
     const data = await json(process.execPath, args(process.argv[2], current), signal)
     signal.throwIfAborted()
     if (pin?.session && data.session && data.session !== pin.session) return show({ state: 'disconnected' })

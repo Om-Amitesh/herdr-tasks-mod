@@ -12,6 +12,8 @@ For Codex without a plan, run `node tests/protocol/codex.mjs --activity`. Open b
 
 Run `node --test adapters/pi/*.test.mjs tests/integration/pi*.test.mjs`. In a disposable profile, install Todo and run `./install.sh --app --tui --pi`. Start two Pi sessions in the same directory. Use the [five-step fixture](../README.md#track-pi-todos) in one session, then toggle, reopen and clear tasks. Switch branches with `/tree`, pin the other session, unpin, restart and verify the checklist belongs to the correct session. Exercise missing and invalid files, denied lookups, usage and filtered tool previews.
 
+Save branch B last, switch to A and start a run. Verify A before the first write and after a Todo update. Keep two processes alive in one directory while switching session IDs. A stale binding should show a waiting state. Check that the TUI retains its filter, selection and open details across leaf changes and clears old rows on a UUID change. The [CLI integration tests](../tests/integration/session.test.mjs) also cover linked Pi milestones, parent plan precedence and child disconnect.
+
 With 1,000 growing snapshots, verify bounded memory use and the next open item. Try both views at narrow widths. Fold a stage, refresh and check original dependency numbers. Reinstall and remove the package. Confirm that personal Pi settings, Todo and the built-in Herdr integration remain intact.
 
 ## Tasks panel verification

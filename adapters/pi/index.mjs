@@ -73,7 +73,7 @@ function compact({entry,offset,length}) {
       const args = call.arguments;
       const detail = actionDetail({command:call.name === 'bash' ? args?.command : undefined,
         description:args?.description,justification:args?.justification},kind) ?? {};
-      detail.title ??= title;
+      if (call.name !== 'bash' || !detail.title) detail.title = title;
       node.calls.push({id:call.id,name:call.name,kind,detail});
     }
   } else if (m.role === 'toolResult') {

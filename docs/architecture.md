@@ -15,7 +15,9 @@ The shared reader recognizes a trailing `[after 1,2]` on a reported step from an
 
 ## Pi sessions and branches
 
-The optional [Pi extension](../integrations/pi/herdr-tasks.js) publishes a `tasks_pi` label via hc or pane metadata in the native TUI. The value combines session UUID, process ID and active leaf ID. During execution the reader follows newly persisted messages. At settlement and on tree navigation the extension refreshes the leaf. On shutdown it clears the binding. Each report targets the owning local terminal. It contains no paths, prompts, task titles or credentials.
+The optional [Pi extension](../integrations/pi/herdr-tasks.js) publishes a `tasks_pi` label via hc or pane metadata in the native TUI. The value combines session UUID, process ID and active leaf ID. Starting a run preserves the selected branch, even when a sibling was written last. Pi emits `turn_end` after saving the assistant message and tool results. The extension reports the current leaf then, on tree navigation and at settlement. On shutdown it clears the binding. Each report targets the owning local terminal. It contains no paths, prompts, task titles or credentials.
+
+Checklist ownership follows the harness and session UUID. The reader compares the selected terminal’s binding with its native session ID or path when available. For a wrapper, the reported PID must belong to the terminal’s foreground process group. A live PID alone cannot select a session. Conflicts leave automatic tracking waiting. Explicit pins can still read the requested saved session, but only a matching live session can supply its branch and status. A leaf change refreshes rows without resetting navigation.
 
 The [Pi adapter](../adapters/pi/README.md) checks the session root, filename and header. It follows parent references from the selected leaf. The latest successful Todo result on that branch supplies a single snapshot. The reader correlates tool IDs before accepting results, keeps command previews on an allowlist and reads reported durations and usage. Closing a turn has no effect on unchecked todos.
 

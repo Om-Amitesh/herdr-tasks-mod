@@ -6,7 +6,7 @@ import * as codex from '../adapters/codex/index.mjs';
 
 async function main() {
   if (process.argv[2] !== 'read') throw new Error('Expected read');
-  const options = Object.fromEntries(['source','session','terminal','pid','cwd','title','status','sessionPath','binding'].map(k=>[k,{type:'string'}]));
+  const options = Object.fromEntries(['source','session','hostSession','terminal','pid','cwd','title','status','sessionPath','binding'].map(k=>[k,{type:'string'}]));
   const {values} = parseArgs({args:process.argv.slice(3),options});
   const info = await terminalInfo(values);
   if (info.source === 'codex') {
@@ -25,6 +25,7 @@ async function main() {
     return data;
   }
   if (info.source === 'pi') {
+    if (info.ambiguous) return empty('pi',null,'waiting','Waiting for a matching Pi session and branch.');
     const pi = await import('../adapters/pi/index.mjs');
     return view(await pi.read(info));
   }

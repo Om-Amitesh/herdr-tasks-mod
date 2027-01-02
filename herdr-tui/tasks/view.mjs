@@ -45,6 +45,17 @@ export class View {
   offset = 0
   data = { state: 'loading' }
 
+  select({ terminal, source, session, sessionPath, binding, pid }) {
+    // The leaf and PID are refresh signals. A different session clears the old rows immediately.
+    const fileId = sessionPath?.match(/_([a-f0-9-]{36})[.]jsonl$/i)?.[1]
+    const id = session || fileId || sessionPath || binding?.split(':')[0]
+    const key = JSON.stringify([terminal, source, id || pid])
+    if (this.identity === key) return false
+    this.identity = key
+    this.update({ state: 'loading' })
+    return true
+  }
+
   update(data) {
     const previous = this.rows[this.index]
     if (data.session !== this.data.session || data.source !== this.data.source) {

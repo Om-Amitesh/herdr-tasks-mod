@@ -59,6 +59,8 @@ For a long plan, ask Pi to prefix related tasks with the same stage name and add
 
 Click a stage in the desktop List or Graph to fold it. Both clients count consecutive tasks with the same stage label. **Up next** marks the first unchecked item. The turn indicator separately shows whether Pi is working. A toggle can reopen a task. Clearing the list in Pi clears the view. Plain titles work without these annotations.
 
+After a session switch, Tasks waits if Herdr and Pi report different sessions. This prevents an old checklist or branch from appearing in the new session. If the reports stay out of sync, pin the desired session explicitly.
+
 For manual pinning, paste `pi:` followed by the full session UUID. The Herdr TUI can also use the path from its built-in Pi integration. Without a live branch report, manual lookup shows the last saved branch. Ephemeral sessions have no persistent checklist. See [Pi reader limits](adapters/pi/README.md).
 
 ## Follow Codex without a plan

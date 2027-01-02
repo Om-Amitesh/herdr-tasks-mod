@@ -115,3 +115,26 @@ test('empty states discard prior tasks and expose adapter reasons', () => {
     assert.doesNotMatch(screen(v), /private/)
   }
 })
+
+test('Pi leaf refresh retains inspection while a UUID switch immediately clears rows', () => {
+  const v = new View()
+  const one = '00000000-0000-4000-8000-000000000001'
+  const two = '00000000-0000-4000-8000-000000000002'
+  const select = (id,leaf,pid) => v.select({ terminal:'term_a', source:'pi', binding:id+':'+pid+':'+leaf, pid })
+  const data = { ...ready(plan('active',[step('First'),step('Second')])), source:'pi', session:one }
+  select(one,'aaaaaaaa',10)
+  v.update(data)
+  v.key('f')
+  v.key('down')
+  v.key('return')
+  for (const pid of [10,11]) {
+    select(one,'bbbbbbbb',pid)
+    v.update(data)
+    assert.deepEqual([v.filter,v.index,v.detail],[0,1,true])
+  }
+  select(two,'bbbbbbbb',11)
+  assert.equal(v.rows.length,0)
+  assert.equal(v.detail,false)
+  v.update({...data,session:two})
+  assert.deepEqual([v.filter,v.index,v.detail],[4,0,false])
+})

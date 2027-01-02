@@ -91,3 +91,21 @@ test('Pi keeps the latest valid snapshot across chunks and handles tool failures
   assert.equal(data.turn.events[0].detail.title,'Read file');
   assert.doesNotMatch(JSON.stringify(data),/private/);
 });
+
+test('Pi grep and find describe local searches without exposing arguments',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'pi-search-'));
+  const old=process.env.PI_CODING_AGENT_SESSION_DIR;
+  process.env.PI_CODING_AGENT_SESSION_DIR=dir;
+  t.after(async()=>{
+    if (old === undefined) delete process.env.PI_CODING_AGENT_SESSION_DIR;
+    else process.env.PI_CODING_AGENT_SESSION_DIR=old;
+    await rm(dir,{recursive:true,force:true});
+  });
+  for (const [name,title] of [['grep','Search files'],['find','Find files'],['bash','git status']]) {
+    const args={path:'/private/path',pattern:'hiddenQuery',command:'git status --short /private/path'};
+    await writeFile(join(dir,'tools_'+session+'.jsonl'),[header,assistant('a',null,'x',name,args)].map(r=>JSON.stringify(r)).join('\n')+'\n');
+    const data=await read({session});
+    assert.equal(data.turn.events[0].detail.title,title);
+    assert.doesNotMatch(JSON.stringify(data),/private|hiddenQuery|--short/);
+  }
+});

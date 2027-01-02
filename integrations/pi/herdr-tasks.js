@@ -14,9 +14,9 @@ export default function tasks(pi) {
     if (ctx.mode !== 'tui') return;
     const manager = ctx.sessionManager;
     const id = manager.getSessionId();
-    // During a run follow the newest persisted entry. Navigation and settlement
-    // publish the exact leaf even if the switch appended no entry.
-    const leaf = event.type === 'agent_start' ? '' : manager.getLeafId() ?? 'root';
+    // A sibling may be last on disk. Keep the selected branch through startup.
+    // Pi emits turn_end after persisting the assistant and tool results.
+    const leaf = manager.getLeafId() ?? 'root';
     const value = event.type === 'session_shutdown' || !manager.getSessionFile()
       ? '' : id + ':' + process.pid + ':' + leaf;
     if (last === value) return;
@@ -30,6 +30,6 @@ export default function tasks(pi) {
       last = value;
     } catch { /* A missing host leaves manual pinning available. */ }
   }
-  for (const event of ['session_start','session_tree','agent_start','agent_settled','session_shutdown'])
+  for (const event of ['session_start','session_tree','agent_start','turn_end','agent_settled','session_shutdown'])
     pi.on(event,report);
 }

@@ -476,3 +476,25 @@ test("an explicitly linked Pi checklist keeps the Codex identity and working tur
   assert.equal(h.view.rows[0].next,true);
   assert.ok(h.draws.flat().some(([k,v])=>k==="child" && v==="Milestones from Pi · t8"));
 });
+
+test("desktop Pi refresh keys follow harness and UUID through process changes",async()=>{
+  const h=harness();
+  const term=h.terms[0];
+  term.program.key="pi";
+  term.labels={tasks_pi:"one:42:aaaaaaaa"};
+  h.render();
+  const pi={...ready([plan("active",[step("Keep focus")])],"one"),source:"pi"};
+  h.calls[0].resolve(reply(pi));
+  await Promise.resolve();
+  term.pid=43;
+  term.labels.tasks_pi="one:43:bbbbbbbb";
+  h.render();
+  assert.equal(h.calls.length,2);
+  assert.equal(h.view.rows[0].step.text,"Keep focus");
+  term.labels.tasks_pi="two:43:bbbbbbbb";
+  h.render();
+  assert.equal(h.view.rows.length,0);
+  h.calls[1].resolve(reply(pi));
+  await Promise.resolve();
+  assert.equal(h.view.rows.length,0);
+});

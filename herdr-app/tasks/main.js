@@ -154,7 +154,8 @@ export default class Tasks extends View {
     if (checking()) return;
     if (panelHidden()) return this.reset();
     const t = target(focused(), terminals(), this.pin);
-    const identity = JSON.stringify([t?.id, t?.pid, t?.source, t?.session, t?.gone, t?.binding?.split(":")[0]]);
+    const session = t?.session || (t?.source === "pi" && t.binding?.split(":")[0]);
+    const identity = JSON.stringify([t?.id, t?.source, session || t?.pid, t?.gone]);
     if (identity !== this.identity) {
       this.reset();
       this.identity = identity;
@@ -164,7 +165,7 @@ export default class Tasks extends View {
     if (!t || t.remote || t.gone) return;
     // A covered window still has a selected terminal. Keep the snapshot but
     // pause polling until macOS presents the window again.
-    const signal = JSON.stringify([t.status, t.turn, t.binding, t.tracker, t.childStatus, t.childBinding]);
+    const signal = JSON.stringify([t.status, t.turn, t.pid, t.binding, t.tracker, t.childStatus, t.childBinding]);
     if (!force && !window()?.visible) {
       this.signal = null;
       return;
