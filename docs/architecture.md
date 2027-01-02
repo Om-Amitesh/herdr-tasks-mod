@@ -7,11 +7,19 @@ The GPUI panel and terminal split ask a short-lived Node reader for one JSON vie
 3. Replace prior steps on each accepted update. Preserve each reported status when a turn ends. Keep turn activity separate from plan rows. The reader exposes display text, state, IDs, scoped skill names, fixed activity labels, the local time of the latest action and a numeric response token count. The reader omits skill instructions, raw commands, arbitrary arguments and output.
 4. Use Herdr events and sample visible working sessions after a 750–800 ms delay following each read. When Herdr has no status, a working Codex turn also triggers sampling. A covered desktop window retains the current snapshot and pauses polling. Idle sessions can be refreshed manually. Closing the pane stops the reader. Harness files and host settings follow their own retention policies.
 
-Both adapters depend on version-specific local formats. Remote machines, custom storage schemes and conversation inference are out of scope. Update the adapter tests before accepting new schemas.
+All adapters depend on version-specific local formats. Remote machines, custom storage schemes and conversation inference are out of scope. Update the adapter tests before accepting new schemas.
 
 ## Task links
 
-The shared reader recognizes a trailing `[after 1,2]` on a reported step from either adapter. It removes a valid suffix and emits sorted, one-based `dependsOn` numbers. Only distinct, earlier steps in the same plan qualify, so cycles are impossible. Invalid references stay in the label. A linked plan suppresses implicit sequence arrows. Desktop groups adjacent parents within a page while retaining each task’s index for navigation. Both clients use numbered references for edges that cannot be drawn locally.
+The shared reader recognizes a trailing `[after 1,2]` on a reported step from any adapter. It removes a valid suffix and emits sorted, one-based `dependsOn` numbers. Only distinct, earlier steps in the same plan qualify, so cycles are impossible. Invalid references stay in the label. A linked plan suppresses implicit sequence arrows. Desktop groups adjacent parents within a page while retaining each task’s index for navigation. Both clients use numbered references for edges that cannot be drawn locally.
+
+## Pi sessions and branches
+
+The optional [Pi extension](../integrations/pi/herdr-tasks.js) publishes a `tasks_pi` label via hc or pane metadata in the native TUI. The value combines session UUID, process ID and active leaf ID. During execution the reader follows newly persisted messages. At settlement and on tree navigation the extension refreshes the leaf. On shutdown it clears the binding. Each report targets the owning local terminal. It contains no paths, prompts, task titles or credentials.
+
+The [Pi adapter](../adapters/pi/README.md) checks the session root, filename and header. It follows parent references from the selected leaf. The latest successful Todo result on that branch supplies a single snapshot. The reader correlates tool IDs before accepting results, keeps command previews on an allowlist and reads reported durations and usage. Closing a turn has no effect on unchecked todos.
+
+Both clients preserve checklist order. The shared view extracts a leading stage label of up to 64 characters and validates dependency numbers. Desktop folding changes only which rows render. Each stage retains its original indexes and completed count.
 
 ## Codex activity
 
@@ -22,3 +30,5 @@ A recognized turn produces a ready snapshot with an optional `turn` summary even
 This is a snapshot of reported activity. Events outside the read window or absent from the rollout cannot be reconstructed. The clients display the preview only when the user opens turn details during work or while waiting. The CLI retains its event labels for compatibility. Graph and list render checklist steps only. The mod never infers tasks from ordinary prose or tool activity.
 
 For the [explicit checklist format](../README.md#publish-a-checklist-from-codex), the reader accepts only a completed `AgentMessage` with a matching turn ID, commentary phase and a single text part. The entire message must match the format. It rejects mixed content, questions, control characters, labels over 240 characters and messages over 16,384 UTF-16 code units. The newest valid checklist replaces the previous one. An acknowledged native plan takes precedence within the same turn. A new turn resets pending calls and activity while the latest checklist stays available. A later turn can publish a replacement. Identical consecutive step labels update the same checklist. An explicit empty native update clears earlier lists from the view. The snapshot contains up to 32 lists and 2,000 steps, scoped to one session. The next read rebuilds history from that file without a separate database. Read cost grows with the size of the local session file.
+
+A local Codex terminal can explicitly [link one direct Pi child](../herdr-app/README.md#show-a-pi-helpers-milestones-in-codex) through a terminal label. The reader checks both session UUIDs, the live child address, its reported source and parent. Only an empty Codex checklist can use that child’s sanitized plan. The Codex turn and session remain the source of the status display. There is no automatic aggregation.

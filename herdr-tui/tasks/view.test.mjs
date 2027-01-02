@@ -80,6 +80,31 @@ test('track current, pause across reorder, scroll long labels, then resume', () 
   assert.equal(v.index, 800)
 })
 
+test('Pi latest snapshot shows stages, next, explicit dependencies and details', () => {
+  const v = new View()
+  const steps = [
+    { ...step('done', 'completed'), stage: 'Prepare', todoId: 8 },
+    { ...step('next'), stage: 'Build', todoId: 9, dependsOn: [1] },
+    { ...step('later'), stage: 'Build', dependsOn: [1, 2] },
+  ]
+  const data = { ...ready(plan('active', steps), plan('finished')), source: 'pi' }
+  v.update(data)
+  assert.equal(v.filter, 4)
+  assert.equal(v.index, 1)
+  assert.match(screen(v), /\[Build 0\/2\] next · Up next/)
+  assert.doesNotMatch(screen(v), /◉/)
+  v.key('g')
+  assert.match(screen(v), /#2 ← #1/)
+  v.key('return')
+  assert.match(screen(v), /Stage · Build\nTodo ID · 9\nAfter #1/)
+  v.key('escape')
+  v.update({ ...data, plans: [plan('active', [steps[0], { ...steps[1], status: 'inProgress' }, steps[2]])] })
+  assert.doesNotMatch(screen(v), /Up next/)
+  assert.match(screen(v, 20, 8), /◉/)
+  v.key('f')
+  assert.equal(v.filter, 0)
+})
+
 test('empty states discard prior tasks and expose adapter reasons', () => {
   const v = new View()
   for (const [state, message] of [['disconnected', 'Disconnected'], ['waiting', 'Waiting for plan updates'], ['unsupported', 'Unsupported source']]) {

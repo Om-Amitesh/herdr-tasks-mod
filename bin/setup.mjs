@@ -22,7 +22,7 @@ const pluginCommand = (...args) => {
   return result.result;
 };
 const common = ['bin/tasks.mjs','core/sessions/terminal.mjs','core/tasks/view.mjs','core/activity/skills.mjs',
-  'adapters/codex/index.mjs','adapters/codex/activity.mjs','adapters/opencode/index.mjs','LICENSE'];
+  'adapters/codex/index.mjs','adapters/codex/activity.mjs','adapters/opencode/index.mjs','adapters/pi/index.mjs','LICENSE'];
 const tuiFiles = ['herdr-plugin.toml','tasks/host.mjs','tasks/view.mjs','tasks/open.mjs','tasks/pane.mjs'];
 const desktopFiles = ['tasks/main.js','tasks/model.js','tasks/dots.svg','tasks/mod.json','tasks-toggle/main.js','tasks-toggle/mod.json'];
 
@@ -34,19 +34,22 @@ function write(path, text) {
 }
 
 function setup() {
-  if (!['install','uninstall'].includes(operation) || flags.some(f=> !['--app','--tui'].includes(f)))
-    throw Error('Usage: ./install.sh [--app] [--tui] or ./uninstall.sh');
+  if (!['install','uninstall'].includes(operation) || flags.some(f=> !['--app','--tui','--pi'].includes(f)))
+    throw Error('Usage: ./install.sh [--app] [--tui] [--pi] or ./uninstall.sh');
   if (+process.versions.node.split('.')[0]<20) throw Error('Node 20 or newer required.');
   const previous = existsSync(receipt) ? JSON.parse(read(receipt)) : null;
   if (previous && (previous.format !== 1 || previous.root !== root || previous.app !== app))
     throw Error('Installation location changed. Use the original HOME and Herdr paths.');
   if (remove && !previous) return console.log('No managed installation found.');
-  const desktop = previous?.desktop || (!remove && (flags.length ? flags.includes('--app') : existsSync(join(app,'layouts/main.json'))));
-  const tui = previous?.tui || (!remove && (flags.length ? flags.includes('--tui') : available('herdr')));
-  if (!desktop && !tui) throw Error('Open Herdr App once or install the Herdr TUI.');
+  const pi = previous?.pi || (!remove && flags.includes('--pi'));
+  const explicit = flags.includes('--app') || flags.includes('--tui');
+  const desktop = previous?.desktop || (!remove && (explicit ? flags.includes('--app') : existsSync(join(app,'layouts/main.json'))));
+  const tui = previous?.tui || (!remove && (explicit ? flags.includes('--tui') : available('herdr')));
+  if (!desktop && !tui) throw Error('Tasks requires a Herdr client. Open Herdr App once or install the Herdr TUI.');
   if (!remove && !available('sqlite3')) throw Error('Install sqlite3 with JSON support first.');
   const files = new Map();
   const add = (src, path, transform = x=>x) => files.set(path, remove ? null : transform(read(src)));
+  if (pi) add('integrations/pi/herdr-tasks.js',join(home,'.pi/agent/extensions/herdr-tasks.js'));
   for (const file of common) add(file,join(root,file));
   if (desktop) {
     for (const file of desktopFiles)
@@ -81,7 +84,7 @@ function setup() {
     for (const path of files.keys()) if (old.has(path)) unlinkSync(path);
     unlinkSync(receipt);
     for (const dir of ['herdr-tui/tasks','herdr-tui','core/activity','core/sessions','core/tasks','core',
-      'adapters/codex','adapters/opencode','adapters','bin','']) {
+      'adapters/codex','adapters/opencode','adapters/pi','adapters','bin','']) {
       try { rmdirSync(join(root,dir)); } catch (e) { if (!['ENOTEMPTY','ENOENT'].includes(e.code)) throw e; }
     }
     if (desktop) for (const mod of ['tasks','tasks-toggle']) try { rmdirSync(join(app,'mods',mod)); } catch (e) { if (!['ENOTEMPTY','ENOENT'].includes(e.code)) throw e; }
@@ -97,7 +100,7 @@ function setup() {
       changed.push(path);
     }
     if (tui) pluginCommand('link',plugin,...(disabled ? ['--disabled'] : []));
-    write(receipt,JSON.stringify({format:1,root,app,desktop,tui,hashes},null,2)+'\n');
+    write(receipt,JSON.stringify({format:1,root,app,desktop,tui,pi,hashes},null,2)+'\n');
   } catch (error) {
     for (const path of changed.reverse()) old.has(path) ? write(path,old.get(path)) : unlinkSync(path);
     throw error;

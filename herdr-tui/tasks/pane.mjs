@@ -80,14 +80,22 @@ async function refresh() {
     if (pin) {
       current.session = pin.session
       current.source = pin.source
+      current.sessionPath = pin.sessionPath
+      // The reader validates a live leaf against the pinned UUID. A frozen
+      // binding would otherwise hide later branch changes in the same session.
+      if (pin.source !== 'pi') current.binding = undefined
     }
-    const key = JSON.stringify([current.terminal, current.source, current.session, current.pid])
+    const key = JSON.stringify([current.terminal, current.source, current.session, current.sessionPath, current.binding, current.pid])
     if (identity !== key) show({ state: 'loading' })
     identity = key
     const data = await json(process.execPath, args(process.argv[2], current), signal)
     signal.throwIfAborted()
     if (pin?.session && data.session && data.session !== pin.session) return show({ state: 'disconnected' })
-    if (pin && !pin.session) pin.session = data.session
+    if (pin && !pin.session && data.session) {
+      pin.session = data.session
+      pin.source ||= data.source
+      pin.binding = undefined
+    }
     if (!current.status || current.status === 'unknown') working = data.turn?.status === 'Working'
     show(data)
   } catch {
@@ -103,7 +111,8 @@ async function refresh() {
 
 function pinPane(pane, session) {
   selected = pane
-  pin = pinnedTarget(pane, session)
+  const matchingPi = session && session === view.data.session && view.data.source === 'pi'
+  pin = pinnedTarget(pane, matchingPi ? 'pi:' + session : session)
   if (session && session === view.data.session) pin.source ||= view.data.source
   invalidate()
 }
@@ -127,7 +136,7 @@ stdin.on('keypress', (ch, key) => {
     if (key.name === 'return' || key.name === 'escape') {
       const session = input
       input = undefined
-      if (key.name === 'return' && session && selected) pinPane(selected, session)
+      if (key.name === 'return' && session && selected && !/^pi:$/i.test(session)) pinPane(selected, session)
     } else if (key.name === 'backspace') input = input.slice(0, -1)
     else if (ch && /^[\w.:-]$/.test(ch) && input.length < 256) input += ch
   } else if (ch === 'q') close()

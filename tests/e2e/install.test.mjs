@@ -69,3 +69,22 @@ console.log(JSON.stringify({result:{plugins:fs.existsSync(path)?[JSON.parse(fs.r
   remove();
   assert.ok(!existsSync(state));
 });
+
+test('Pi identity extension is opt-in, survives upgrades, and leaves Todo untouched',t=>{
+  const {home,run,remove}=temp(t);
+  const folder=join(home,'.pi/agent/extensions');
+  mkdirSync(folder,{recursive:true});
+  const dest=join(folder,'herdr-tasks.js');
+  const todo=join(folder,'todo.ts');
+  writeFileSync(todo,'existing');
+  run('--app');
+  assert.equal(existsSync(dest),false);
+  run('--app','--pi');
+  run('--app');
+  assert.equal(readFileSync(dest,'utf8'),readFileSync('integrations/pi/herdr-tasks.js','utf8'));
+  remove();
+  assert.equal(existsSync(dest),false);
+  assert.equal(readFileSync(todo,'utf8'),'existing');
+  writeFileSync(dest,'mine');
+  assert.throws(()=>run('--app','--pi'),/Unmanaged/);
+});

@@ -42,7 +42,7 @@ Close open Tasks panes before upgrading or removing the plugin. To unregister it
 | Home, End, Page Up, Page Down | Jump or page through the view |
 | Enter, Esc | Toggle details or leave details |
 | c | Resume following the current step |
-| f | Cycle Active, Finished, Interrupted and All |
+| f | Cycle Active, Finished, Interrupted and All (plus Latest for Codex and Pi) |
 | g | Switch between list and ordered graph |
 | [ or ] | Select and pin the previous or next terminal |
 | s | Enter a session ID on the selected terminal, then Enter to pin or Esc to cancel |
@@ -50,11 +50,11 @@ Close open Tasks panes before upgrading or removing the plugin. To unregister it
 | r | Refresh the selected terminal |
 | q or Ctrl+C | Close Tasks |
 
-The first header line shows the Herdr pane and available session identity. For manual selection use a Codex UUID or OpenCode `ses_…` ID. Codex starts on **Latest** and keeps the last checklist visible across turns. Use F to reach older checklists under **Finished**, **Interrupted** or **All**. An empty filter does not establish that the session has no older history. For [linked tasks](../README.md#show-two-tasks-joining-into-one), Graph shows the step and its parents as `#3 ← #1, #2`. Enter shows all parent numbers, including any clipped in a narrow pane. Plain plans follow reported order. At 18 columns and 10 rows or larger, a bar tracks completed steps in the selected plan. Enter shows linked skills separately from session skills.
+The first header line shows the Herdr pane and available session identity. For manual selection use a Codex UUID, OpenCode `ses_…` ID, or `pi:UUID` for Pi. A bare UUID in a Pi terminal also selects Pi; use the prefix when selecting Pi from another terminal. Pi path references must be absolute. Manual pins select a session independently of the foreground path. Codex and Pi start on **Latest**. Codex keeps the last checklist visible across turns. Use F to reach older checklists under **Finished**, **Interrupted** or **All**. An empty filter does not establish that the session has no older history. For [linked tasks](../README.md#show-two-tasks-joining-into-one), Graph shows the step and its parents as `#3 ← #1, #2`. Enter shows all parent numbers, including any clipped in a narrow pane. Plain plans follow reported order. At 18 columns and 10 rows or larger, a bar tracks completed steps in the selected plan. Enter shows linked skills separately from session skills. Pi Todo snapshots show stage labels, Todo IDs in details, and explicit dependencies in Graph and details. The first pending todo is marked **Up next**. See [Pi setup](../README.md#track-pi-todos) for the session extension. The pane can also use Herdr’s built-in Pi integration. The reader uses a reported branch position only when it belongs to the selected session.
 
 For Codex, the turn state, local time of the latest action and optional last-response token count appear in the header when space permits. Press Enter to see a single command preview with reported timing, exit code and any available explanation. Only checklists appear in the list and graph.
 
-The pane reads Herdr's launch context and listens to focus, lifecycle and status events on the local socket. It resolves the terminal ID, foreground PID and available session metadata before invoking the CLI. It refreshes after events and 750 ms after a read while Herdr reports working or its status is unknown and the Codex turn is working. If a harness changes without emitting a Herdr event while idle, press r. The plugin keeps its selection and display in memory until the pane exits.
+The pane reads Herdr's launch context and listens to focus, lifecycle and status events on the local socket. It resolves the terminal ID, foreground PID and available session metadata before invoking the CLI. It refreshes after events and 750 ms after a read while Herdr reports working or its status is unknown and the Codex or Pi turn is working. If a harness changes without emitting a Herdr event while idle, press r. The plugin keeps its selection and display in memory until the pane exits.
 
 ## Verification
 
