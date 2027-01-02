@@ -1,13 +1,13 @@
 import { emitKeypressEvents } from 'node:readline'
 import { View } from './view.mjs'
-import { args, json, subscribe, target, pinnedTarget } from './host.mjs'
+import { applyPin, args, json, subscribe, target, pinnedTarget } from './host.mjs'
 
 const { stdin, stdout, env } = process
 const herdr = env.HERDR_BIN_PATH || 'herdr'
 const origin = JSON.parse(env.HERDR_PLUGIN_CONTEXT_JSON || '{}').focused_pane_id
 const view = new View()
 let panes = [], selected, pin, input, watchId, stop, timer, retry, controller, pending
-let last = '', identity, lastFocus = origin
+let last = '', lastFocus = origin
 
 function draw() {
   const rows = view.render(stdout.columns, stdout.rows, selected?.pane_id || '—', !!pin, input)
@@ -76,18 +76,16 @@ async function refresh() {
     const processInfo = await json(herdr, ['pane', 'process-info', '--pane', selected.pane_id], signal)
       .then(response => response.result.process_info).catch(() => undefined)
     signal.throwIfAborted()
-    const current = target(selected, processInfo)
-    if (pin) {
-      current.session = pin.session
-      current.source = pin.source
-    }
-    const key = JSON.stringify([current.terminal, current.source, current.session, current.pid])
-    if (identity !== key) show({ state: 'loading' })
-    identity = key
+    const current = applyPin(target(selected, processInfo), pin)
+    if (view.select(current)) draw()
     const data = await json(process.execPath, args(process.argv[2], current), signal)
     signal.throwIfAborted()
     if (pin?.session && data.session && data.session !== pin.session) return show({ state: 'disconnected' })
-    if (pin && !pin.session) pin.session = data.session
+    if (pin && !pin.session && data.session) {
+      pin.session = data.session
+      pin.source ||= data.source
+      pin.binding = undefined
+    }
     if (!current.status || current.status === 'unknown') working = data.turn?.status === 'Working'
     show(data)
   } catch {
@@ -103,7 +101,8 @@ async function refresh() {
 
 function pinPane(pane, session) {
   selected = pane
-  pin = pinnedTarget(pane, session)
+  const matchingPi = session && session === view.data.session && view.data.source === 'pi'
+  pin = pinnedTarget(pane, matchingPi ? 'pi:' + session : session)
   if (session && session === view.data.session) pin.source ||= view.data.source
   invalidate()
 }
@@ -127,7 +126,7 @@ stdin.on('keypress', (ch, key) => {
     if (key.name === 'return' || key.name === 'escape') {
       const session = input
       input = undefined
-      if (key.name === 'return' && session && selected) pinPane(selected, session)
+      if (key.name === 'return' && session && selected && !/^pi:$/i.test(session)) pinPane(selected, session)
     } else if (key.name === 'backspace') input = input.slice(0, -1)
     else if (ch && /^[\w.:-]$/.test(ch) && input.length < 256) input += ch
   } else if (ch === 'q') close()

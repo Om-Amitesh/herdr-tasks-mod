@@ -80,6 +80,31 @@ test('track current, pause across reorder, scroll long labels, then resume', () 
   assert.equal(v.index, 800)
 })
 
+test('Pi latest snapshot shows stages, next, explicit dependencies and details', () => {
+  const v = new View()
+  const steps = [
+    { ...step('done', 'completed'), stage: 'Prepare', todoId: 8 },
+    { ...step('next'), stage: 'Build', todoId: 9, dependsOn: [1] },
+    { ...step('later'), stage: 'Build', dependsOn: [1, 2] },
+  ]
+  const data = { ...ready(plan('active', steps), plan('finished')), source: 'pi' }
+  v.update(data)
+  assert.equal(v.filter, 4)
+  assert.equal(v.index, 1)
+  assert.match(screen(v), /\[Build 0\/2\] next · Up next/)
+  assert.doesNotMatch(screen(v), /◉/)
+  v.key('g')
+  assert.match(screen(v), /#2 ← #1/)
+  v.key('return')
+  assert.match(screen(v), /Stage · Build\nTodo ID · 9\nAfter #1/)
+  v.key('escape')
+  v.update({ ...data, plans: [plan('active', [steps[0], { ...steps[1], status: 'inProgress' }, steps[2]])] })
+  assert.doesNotMatch(screen(v), /Up next/)
+  assert.match(screen(v, 20, 8), /◉/)
+  v.key('f')
+  assert.equal(v.filter, 0)
+})
+
 test('empty states discard prior tasks and expose adapter reasons', () => {
   const v = new View()
   for (const [state, message] of [['disconnected', 'Disconnected'], ['waiting', 'Waiting for plan updates'], ['unsupported', 'Unsupported source']]) {
@@ -89,4 +114,27 @@ test('empty states discard prior tasks and expose adapter reasons', () => {
     assert.match(screen(v), /Try again/)
     assert.doesNotMatch(screen(v), /private/)
   }
+})
+
+test('Pi leaf refresh retains inspection while a UUID switch immediately clears rows', () => {
+  const v = new View()
+  const one = '00000000-0000-4000-8000-000000000001'
+  const two = '00000000-0000-4000-8000-000000000002'
+  const select = (id,leaf,pid) => v.select({ terminal:'term_a', source:'pi', binding:id+':'+pid+':'+leaf, pid })
+  const data = { ...ready(plan('active',[step('First'),step('Second')])), source:'pi', session:one }
+  select(one,'aaaaaaaa',10)
+  v.update(data)
+  v.key('f')
+  v.key('down')
+  v.key('return')
+  for (const pid of [10,11]) {
+    select(one,'bbbbbbbb',pid)
+    v.update(data)
+    assert.deepEqual([v.filter,v.index,v.detail],[0,1,true])
+  }
+  select(two,'bbbbbbbb',11)
+  assert.equal(v.rows.length,0)
+  assert.equal(v.detail,false)
+  v.update({...data,session:two})
+  assert.deepEqual([v.filter,v.index,v.detail],[4,0,false])
 })

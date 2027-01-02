@@ -8,9 +8,17 @@ Before publishing, follow the [release checklist](../.agents/workflows/release.m
 
 For Codex without a plan, run `node tests/protocol/codex.mjs --activity`. Open both clients mid-turn against synthetic records. Check that no action feed, task graph or progress meter appears. A failed command can leave the turn working. End the turn, then switch sessions. Verify details clear, desktop sampling pauses when covered and the next visible read refreshes the snapshot.
 
+## Pi Todo verification
+
+Run `node --test adapters/pi/*.test.mjs tests/integration/pi*.test.mjs`. In a disposable profile, install Todo and run `./install.sh --app --tui --pi`. Start two Pi sessions in the same directory. Use the [five-step fixture](../README.md#track-pi-todos) in one session, then toggle, reopen and clear tasks. Switch branches with `/tree`, pin the other session, unpin, restart and verify the checklist belongs to the correct session. Exercise missing and invalid files, denied lookups, usage and filtered tool previews.
+
+Save branch B last, switch to A and start a run. Verify A before the first write and after a Todo update. Keep two processes alive in one directory while switching session IDs. A stale binding should show a waiting state. Check that the TUI retains its filter, selection and open details across leaf changes and clears old rows on a UUID change. The [CLI integration tests](../tests/integration/session.test.mjs) also cover linked Pi milestones, parent plan precedence and child disconnect.
+
+With 1,000 growing snapshots, verify bounded memory use and the next open item. Try both views at narrow widths. Fold a stage, refresh and check original dependency numbers. Reinstall and remove the package. Confirm that personal Pi settings, Todo and the built-in Herdr integration remain intact.
+
 ## Tasks panel verification
 
-The 79-test suite passed in the checkout and the extracted npm package on macOS. A synthetic three-step checklist stayed visible while a follow-up turn worked. A separate synthetic Codex session without a checklist displayed an empty task area and a turn status. The desktop checks covered both themes and widths of 260 and 340 px.
+The earlier 79-test suite passed in the checkout and the extracted npm package on macOS. A synthetic three-step checklist stayed visible while a follow-up turn worked. A separate synthetic Codex session without a checklist displayed an empty task area and a turn status. The desktop checks covered both themes and widths of 260 and 340 px.
 
 A separate local Codex App Server 0.180.0 check used a synthetic provider and enabled the plan tool. The server emitted `turn/plan/updated`. During the same turn the CLI reader returned the corresponding completed, in-progress and pending steps from the local rollout.
 

@@ -45,10 +45,21 @@ export class View {
   offset = 0
   data = { state: 'loading' }
 
+  select({ terminal, source, session, sessionPath, binding, pid }) {
+    // The leaf and PID are refresh signals. A different session clears the old rows immediately.
+    const fileId = sessionPath?.match(/_([a-f0-9-]{36})[.]jsonl$/i)?.[1]
+    const id = session || fileId || sessionPath || binding?.split(':')[0]
+    const key = JSON.stringify([terminal, source, id || pid])
+    if (this.identity === key) return false
+    this.identity = key
+    this.update({ state: 'loading' })
+    return true
+  }
+
   update(data) {
     const previous = this.rows[this.index]
     if (data.session !== this.data.session || data.source !== this.data.source) {
-      this.filter = data.source === 'codex' ? 4 : 0
+      this.filter = ['codex', 'pi'].includes(data.source) ? 4 : 0
       this.current()
     }
     this.data = data
@@ -62,7 +73,17 @@ export class View {
       const title = outcomes[plan.outcome] + ' · ' + done + '/' + plan.steps.length
       // An empty plan carries a turn outcome, never a synthetic step.
       if (!plan.steps.length) this.rows.push({ plan, title })
-      plan.steps.forEach((step, i) => this.rows.push({ plan, title, step, i, done, linked }))
+      const next = data.source !== 'pi' || plan.steps.some(s => s.status === 'inProgress') ? -1 : plan.steps.findIndex(s => s.status === 'pending')
+      let stage
+      plan.steps.forEach((step, i) => {
+        if (!step.stage) stage = undefined
+        else {
+          if (stage?.name !== step.stage) stage = { name:step.stage, done:0, total:0 }
+          stage.total++
+          if (step.status === 'completed') stage.done++
+        }
+        this.rows.push({ plan, title, step, i, done, linked, stage, next: i === next })
+      })
     }
     if (this.follow) this.current()
     else {
@@ -78,13 +99,14 @@ export class View {
     this.detail = false
     const active = r => ['waiting', 'active'].includes(r.plan.outcome)
     const running = this.rows.findIndex(r => active(r) && r.step?.status === 'inProgress')
-    this.index = running >= 0 ? running : Math.max(0, this.rows.findIndex(active))
+    const next = this.rows.findIndex(r => active(r) && r.next)
+    this.index = running >= 0 ? running : next >= 0 ? next : Math.max(0, this.rows.findIndex(active))
   }
 
   key(key) {
     if (key === 'g') this.graph = !this.graph
     if (key === 'f') {
-      this.filter = (this.filter + 1) % (this.data.source === 'codex' ? filters.length : 4)
+      this.filter = (this.filter + 1) % (['codex', 'pi'].includes(this.data.source) ? filters.length : 4)
       this.current()
       this.update(this.data)
     }
@@ -137,6 +159,9 @@ export class View {
       const lines = []
       if (row?.step) {
         lines.push(statuses[row.step.status], row.step.text)
+        if (row.next) lines.push('Up next')
+        if (typeof row.step.stage === 'string' && row.step.stage) lines.push('Stage · ' + row.step.stage)
+        if (typeof row.step.todoId === 'number') lines.push('Todo ID · ' + row.step.todoId)
         if (row.step.dependsOn) lines.push('After #' + row.step.dependsOn.join(', #'))
         lines.push('', 'Task skills')
         lines.push(...(row.step.skills?.length ? activity(row.step.skills) : ['No linked skill reported']))
@@ -160,7 +185,7 @@ export class View {
         body.push(messages[data.state] || (this.filter ? 'No matching plans reported' : 'No active tasks'))
     } else {
       const start = Math.max(0, Math.min(rows.length - size, index - Math.floor(size / 2)))
-      body = rows.slice(start, start + size).map(({ step, i, plan, title, linked }, n) => {
+      body = rows.slice(start, start + size).map(({ step, i, plan, title, linked, stage:progress, next }, n) => {
         const prefix = n + start === index ? '› ' : '  '
         if (!step) return prefix + title + ' · No steps'
         const parents = step.dependsOn ? ' ← #' + step.dependsOn.join(', #') : ''
@@ -168,7 +193,8 @@ export class View {
           i === 0 ? '┌─' : i === plan.steps.length - 1 ? '└─' : '├─'
         const badge = step.skills?.length ? ' [' + step.skills.length + (step.skills.length === 1 ? ' skill]' : ' skills]') : ''
         const label = plan !== row.plan && !i ? title + ' · ' : ''
-        return prefix + edge + statuses[step.status][0] + ' ' + label + step.text + badge
+        const stage = progress ? '[' + step.stage + ' ' + progress.done + '/' + progress.total + '] ' : ''
+        return prefix + edge + statuses[step.status][0] + ' ' + label + stage + step.text + (next ? ' · Up next' : '') + badge
       })
     }
     if (data.reason && !this.detail && body.length < size) {

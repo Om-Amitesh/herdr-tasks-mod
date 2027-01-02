@@ -72,6 +72,7 @@ export default class Tasks extends View {
   }
 
   reset() {
+    this.folded = new Set();
     this.request = null;
     this.t = null;
     this.identity = null;
@@ -83,7 +84,7 @@ export default class Tasks extends View {
   }
 
   choices() {
-    return this.data?.source === "codex" ? filters : filters.slice(0, 4);
+    return ["codex","pi"].includes(this.data?.source) ? filters : filters.slice(0, 4);
   }
 
   selectFilter(filter) {
@@ -99,9 +100,10 @@ export default class Tasks extends View {
   update(data) {
     const oldIndex = this.at;
     const previous = this.rows[oldIndex]?.key;
+    if (!data?.plans?.length) this.folded.clear();
     this.data = data;
-    this.rows = rowsFor(data, this.filter);
-    this.current = this.rows.findIndex(r => r.current);
+    this.rows = rowsFor(data, this.filter, this.folded);
+    this.current = this.rows.findIndex(r => r.current || r.next);
     const found = this.rows.findIndex(r => r.key === previous);
     this.at = found >= 0 ? found : Math.max(0, Math.min(this.at, this.rows.length - 1));
     if (this.follow && this.current >= 0) this.at = this.current;
@@ -109,7 +111,25 @@ export default class Tasks extends View {
     if (this.follow && this.rows.length && (this.rows[this.at]?.key !== previous || found !== oldIndex)) this.reveal();
   }
 
+  toggleStage(stage) {
+    if (!stage) return;
+    this.follow = false;
+    this.expanded = null;
+    if (stage.folded) this.folded.delete(stage.key);
+    else this.folded.add(stage.key);
+    this.update(this.data);
+    const at = this.rows.findIndex(r => r.stage?.key === stage.key);
+    if (at >= 0) this.move(at);
+  }
+
   jump() {
+    if (this.current < 0 && (this.data?.source === "pi" || this.data?.tracker)) {
+      const next = rowsFor(this.data, this.filter).find(r => r.next);
+      if (next?.stage) {
+        this.folded.delete(next.stage.key);
+        this.update(this.data);
+      }
+    }
     if (this.current >= 0) this.move(this.current);
   }
 
@@ -122,7 +142,9 @@ export default class Tasks extends View {
   move(index, expand = false) {
     if (!this.rows.length) return;
     this.at = Math.max(0, Math.min(index, this.rows.length - 1));
-    const key = this.rows[this.at].key;
+    const selected = this.rows[this.at];
+    if (expand && selected.stage?.folded) return this.toggleStage(selected.stage);
+    const key = selected.key;
     this.expanded = expand && this.expanded !== key ? key : null;
     this.follow = this.at === this.current && !this.expanded;
     this.reveal();
@@ -132,7 +154,8 @@ export default class Tasks extends View {
     if (checking()) return;
     if (panelHidden()) return this.reset();
     const t = target(focused(), terminals(), this.pin);
-    const identity = JSON.stringify([t?.id, t?.pid, t?.source, t?.session, t?.gone]);
+    const session = t?.session || (t?.source === "pi" && t.binding?.split(":")[0]);
+    const identity = JSON.stringify([t?.id, t?.source, session || t?.pid, t?.gone]);
     if (identity !== this.identity) {
       this.reset();
       this.identity = identity;
@@ -142,7 +165,7 @@ export default class Tasks extends View {
     if (!t || t.remote || t.gone) return;
     // A covered window still has a selected terminal. Keep the snapshot but
     // pause polling until macOS presents the window again.
-    const signal = JSON.stringify([t.status, t.turn]);
+    const signal = JSON.stringify([t.status, t.turn, t.pid, t.binding, t.tracker, t.childStatus, t.childBinding]);
     if (!force && !window()?.visible) {
       this.signal = null;
       return;
@@ -162,19 +185,20 @@ export default class Tasks extends View {
       if (panelHidden()) return this.reset();
       if (data.session !== this.data?.session || data.source !== this.data?.source) {
         this.data = null;
-        this.selectFilter(data.source === "codex" ? "Latest" : "Active");
+        this.folded.clear();
+        this.selectFilter(["codex","pi"].includes(data.source) ? "Latest" : "Active");
       }
       this.update(data);
       cx.notify();
       // Status changes trigger reads through render. Only sample during a live turn.
       if (!window()?.visible) { this.signal = null; return; }
-      if (sampling(t.status, data) && data.state !== "unsupported") {
+      if ((sampling(t.status, data) || t.childStatus === "working") && data.state !== "unsupported") {
         await cx.sleep(800);
         if (this.data === data) {
           if (panelHidden()) return this.reset();
           if (!window()?.visible) { this.signal = null; return; }
           const now = target(focused(), terminals(), this.pin);
-          if (now && sampling(now.status, data)) this.sync(cx, true);
+          if (now && (sampling(now.status, data) || now.childStatus === "working")) this.sync(cx, true);
         }
       }
     });
@@ -194,9 +218,14 @@ export default class Tasks extends View {
       this.note = "Copy a session ID first.";
       return;
     }
-    const source = session.startsWith("ses_") ? "opencode" :
-      /^[a-f0-9-]{36}$/i.test(session) ? "codex" : this.t.source;
-    this.pin = { id: this.t.id, source, session };
+    const pi = /^pi:/i.test(session);
+    if (pi && !/^pi:[a-f0-9-]{36}$/i.test(session)) {
+      this.note = "Paste pi: followed by the full session ID.";
+      return;
+    }
+    const source = pi ? "pi" : session.startsWith("ses_") ? "opencode" :
+      /^[a-f0-9-]{36}$/i.test(session) && this.t.source !== "pi" ? "codex" : this.t.source;
+    this.pin = { id: this.t.id, source, session:pi ? session.slice(3) : session };
     this.reset();
   }
 
@@ -209,6 +238,11 @@ export default class Tasks extends View {
   key(e, cx) {
     if (e.modifiers?.control || e.modifiers?.platform || e.modifiers?.alt) return;
     switch (e.key) {
+      case "left": case "right": {
+        const stage = this.rows[this.at]?.stage;
+        if (stage && stage.folded === (e.key === "right")) this.toggleStage(stage);
+        break;
+      }
       case "up": this.move(this.at - 1); break;
       case "down": this.move(this.at + 1); break;
       case "home": this.move(0); break;
@@ -244,6 +278,22 @@ export default class Tasks extends View {
   group(t, { start, size, edge }, incoming) {
     const pair = size === 2;
     const box = v_flex().w_full().flex_shrink_0();
+    const row = this.rows[start];
+    const stage = row.stage;
+    if (stage && (row.index === stage.start || start % pageSize === 0)) {
+      const complete = stage.done === stage.total;
+      const head = h_flex().id("stage-" + start).w_full().items_center().gap(6).px(6).h(30)
+        .cursor_pointer().rounded(6).bg(t.raised).hover(s => s.bg(t.hover))
+        .text_size(12).font_semibold().accessibility_label(stage.name + " " + stage.done + " of " + stage.total)
+        .on_click((_, cx) => { this.handle.focus(); this.toggleStage(stage); cx.notify(); })
+        .child(div().text_color(t.muted).child(stage.folded ? "▸" : "▾"))
+        .child(div().text_color(t.muted).child(String(stage.number).padStart(2,"0")))
+        .child(div().flex_1().min_w(0).truncate().child(stage.name))
+        .child(div().text_color(complete ? t.mint : t.muted)
+          .child((complete ? "✓ " : "") + stage.done + "/" + stage.total));
+      box.child(div().w_full().pb(6).child(head));
+      if (stage.folded) return box;
+    }
     if (pair) {
       box.child(h_flex().w_full().items_stretch().gap(8)
         .child(this.row(this.rows[start], start, t, true, incoming))
@@ -260,10 +310,10 @@ export default class Tasks extends View {
 
   row(r, i, t, compact, incoming) {
     const { step, index, count, current } = r;
-    const [mark, label] = statuses[step.status];
+    const [mark, label] = r.next ? ["○", "Up next"] : statuses[step.status];
     const open = this.expanded === r.key;
     const selected = i === this.at;
-    const ink = current ? t.amber : step.status === "completed" ? t.mint : t.muted;
+    const ink = current ? t.amber : r.next ? t.accent : step.status === "completed" ? t.mint : t.muted;
     const colored = current || step.status === "completed";
     const node = v_flex().id("task-" + i).gap(5).rounded(8).cursor_pointer()
       .accessibility_label(label + " · " + step.text)
@@ -283,13 +333,17 @@ export default class Tasks extends View {
     const title = div().flex_1().min_w(0).text_size(13).child(step.text);
     if (current) title.font_semibold();
     line.child(open || compact ? title : title.truncate());
+    if (r.next && !this.graph) line.child(div().text_size(11).text_color(t.accent).child("Up next"));
     if (!this.graph && step.skills.length) line.child(div().text_size(11).text_color(t.mint)
       .child(step.skills.length + (step.skills.length === 1 ? " skill" : " skills")));
     node.child(line);
+    if (r.next && compact) node.child(div().text_size(11).text_color(t.accent).child("Up next"));
     if (step.dependsOn && (open || (this.graph && !incoming)))
       node.child(div().text_size(11).text_color(t.muted).child("After #" + step.dependsOn.join(", #")));
     if (open) {
       if (!this.graph) node.child(div().text_size(11).text_color(ink).child(label + " · " + (index + 1) + " / " + count));
+      if (Number.isSafeInteger(step.todoId))
+        node.child(div().text_size(11).text_color(t.muted).child("Todo #" + step.todoId));
       for (const text of step.skills.length ? step.skills : ["No linked skill reported"])
         node.child(div().text_color(step.skills.length ? t.mint : t.muted).text_size(12).child(text));
     }
@@ -354,7 +408,7 @@ export default class Tasks extends View {
     else if (session) title.child(pin());
     panel.child(title.child(button("close", "×", () => this.hide(), false, "Close Tasks")));
     const source = data?.source || this.t?.source;
-    const identity = [source === "codex" ? "Codex" : source === "opencode" ? "OpenCode" : null, id,
+    const identity = [source === "codex" ? "Codex" : source === "opencode" ? "OpenCode" : source === "pi" ? "Pi" : null, id,
       session && session.length > 14 ? session.slice(0, 6) + "…" + session.slice(-4) : session].filter(Boolean).join(" · ");
     const caption = div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted)
       .child(identity || "No terminal selected");
@@ -377,6 +431,8 @@ export default class Tasks extends View {
 
     const start = Math.floor(this.at / pageSize) * pageSize;
     const row = this.rows[this.at];
+    if (data?.tracker) panel.child(div().id("tracker").text_color(t.muted).text_size(12)
+      .child("Milestones from Pi · " + data.tracker));
     if (row) panel.child(this.progress(t, row));
     const canvas = this.graph && row;
     const list = v_flex().id("steps").flex_1().min_h(0).w_full().gap(canvas ? 0 : 4)
@@ -399,9 +455,10 @@ export default class Tasks extends View {
     } else panel.child(list);
 
     const navigation = bar();
+    const jumpLabel = this.rows[this.current]?.next ? "Up next" : "Go to current task";
     if (this.current >= 0 && (this.graph || !this.follow))
-      navigation.child(button("current", this.rows.length > pageSize ? "Current" : "Go to current task",
-        () => this.move(this.current), false, "Go to current task").flex_1());
+      navigation.child(button("current", this.rows.length > pageSize && !this.rows[this.current]?.next ? "Current" : jumpLabel,
+        () => this.move(this.current), false, jumpLabel).flex_1());
     if (this.rows.length > pageSize) {
       if (start) navigation.child(button("prev", "←", () => this.move(start - 1), false, "Previous page"));
       navigation.child(div().text_size(11).text_color(t.muted)

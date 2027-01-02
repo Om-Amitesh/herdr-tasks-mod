@@ -209,3 +209,43 @@ test('invalid or ambiguous links remain literal and numbering resets in every pl
     assert.deepEqual(steps[5].dependsOn,[1,2,3]);
   }
 });
+
+test('CLI uses the exact linked Pi child only until disconnect or a Codex plan arrives',t=>{
+  const {home}=fixture(t);
+  const owner=session(1), child=session(2);
+  const file=join(home,'sessions','rollout-'+owner+'.jsonl');
+  const native=readFileSync(file);
+  writeFileSync(file,JSON.stringify({type:'event_msg',payload:{type:'task_started',turn_id:'turn1'}})+'\n');
+  writeFileSync(join(home,'child_'+child+'.jsonl'),[
+    {type:'session',id:child,version:3},
+    {type:'message',id:'aaaaaaaa',parentId:null,message:{role:'assistant',content:[{type:'toolCall',id:'add',name:'todo'}]}},
+    {type:'message',id:'bbbbbbbb',parentId:'aaaaaaaa',message:{role:'toolResult',toolName:'todo',toolCallId:'add',isError:false,
+      details:{todos:[{id:1,text:'[Build] Child task',done:false}]}}},
+  ].map(row=>JSON.stringify(row)).join('\n')+'\n');
+  writeFileSync(join(home,'hc'),'#!/bin/sh\ncase "$2" in t5) echo "$PARENT";; t6) echo "$CHILD";; *) exit 1;; esac\n',{mode:0o755});
+  const parent={address:'t5',state:'live',status:{app:'codex',state:'working'},labels:{tasks_from:owner+':t6:'+child}};
+  const pi={address:'t6',parent:'t5',state:'live',foreground:{name:'node',pid:process.pid},
+    status:{app:'pi',state:'blocked'},labels:{tasks_pi:child+':'+process.pid+':bbbbbbbb'}};
+  function poll(extra={}) {
+    const data=JSON.parse(execFileSync(process.execPath,['bin/tasks.mjs','read','--terminal','t5','--session',owner],{
+      env:{HOME:home,CODEX_HOME:home,PI_CODING_AGENT_SESSION_DIR:home,PATH:home+':'+process.env.PATH,
+        PARENT:JSON.stringify(parent),CHILD:JSON.stringify({...pi,...extra})}}));
+    assert.equal(data.session,owner);
+    assert.equal(data.source,'codex');
+    assert.equal(data.turn.status,'Working');
+    return data;
+  }
+  const linked=poll();
+  assert.equal(linked.tracker,'t6');
+  assert.equal(linked.plans[0].steps[0].text,'Child task');
+  for (const extra of [{state:'finished'},{agent_session:{agent:'pi',kind:'id',value:session(3)}},
+    {labels:{tasks_pi:child+':'+process.ppid+':bbbbbbbb'}}]) {
+    const lost=poll(extra);
+    assert.deepEqual(lost.plans,[]);
+    assert.equal(lost.tracker,undefined);
+  }
+  writeFileSync(file,native);
+  const own=poll();
+  assert.equal(own.tracker,undefined);
+  assert.equal(own.plans[0].steps[0].text,'Task 1');
+});

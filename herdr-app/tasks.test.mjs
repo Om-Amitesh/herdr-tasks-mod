@@ -400,3 +400,101 @@ test("a parent with its own dependency shows a reference instead of a misleading
   const rows = model.rowsFor(ready([plan("active",tasks)]),"Latest");
   assert.deepEqual(model.pageGroups(rows,0,true).map(g=>[g.size,g.edge]),[[1,false],[2,true],[1,false]]);
 });
+
+test("Pi resolves a bound session, folds contiguous stages and follows the next unchecked task", async () => {
+  const h = harness();
+  h.terms[0].program.key = "pi";
+  h.terms[0].labels = {tasks_pi:"session:5:binding"};
+  const pi = { ...ready([plan("active", [
+    {...step("App","completed"),stage:"Build",todoId:1},
+    {...step("TUI","completed"),stage:"Build",todoId:2},
+    {...step("Verify"),stage:"Test",todoId:3,dependsOn:[1,2]},
+    {...step("Publish"),stage:"Test",todoId:4,dependsOn:[3]},
+  ])]),source:"pi",turn:{status:"Working",events:[]} };
+  h.render();
+  assert.ok(h.calls[0].args.includes("pi"));
+  h.calls[0].resolve(reply(pi));
+  await Promise.resolve();
+  h.render();
+  const ids = () => h.draws.flat().filter(([k])=>k==="id").map(([,v])=>v);
+  assert.equal(h.view.filter,"Latest");
+  assert.equal(h.view.data.turn.status,"Working");
+  assert.equal(h.view.at,2);
+  assert.equal(h.view.rows[2].current,false);
+  assert.equal(h.view.rows[2].next,true);
+  assert.ok(ids().includes("join-2"));
+  assert.ok(ids().includes("stage-0"));
+  assert.ok(ids().includes("stage-2"));
+  h.key("left");
+  h.render();
+  assert.equal(h.view.rows.length,3);
+  assert.ok(!ids().includes("task-2"));
+  assert.ok(!ids().includes("join-2"));
+  h.key("right");
+  h.key("home");
+  h.key("left");
+  h.render();
+  assert.equal(h.view.rows.length,3);
+  assert.equal(h.view.rows[1].index,2);
+  assert.ok(h.draws.flat().some(([k,v])=>k==="child" && v==="After #1, #2"));
+  h.key("g");
+  h.key("c");
+  assert.equal(h.view.rows[h.view.at].step.text,"Verify");
+  h.terms[0].labels.tasks_pi="session:5:new-branch";
+  h.render();
+  assert.equal(h.calls.length,2);
+  h.calls[1].resolve(reply({...pi,session:"other"}));
+  await Promise.resolve();
+  assert.equal(h.view.rows.length,4);
+  h.clipboard="pi:00000000-0000-4000-8000-000000000001";
+  h.key("v");
+  assert.equal(h.view.pin.source,"pi");
+  assert.equal(h.view.pin.session,h.clipboard.slice(3));
+});
+
+test("Pi stages preserve progress and page boundaries in long and mixed plans",()=>{
+  const tasks = Array.from({length:1000},(_,i)=>({...step("Task "+i,i<52?"completed":"pending"),stage:i<60?"First":"Second"}));
+  tasks[62].stage=undefined;
+  const rows=model.rowsFor({...ready([plan("active",tasks)]),source:"pi"},"Latest");
+  assert.equal(rows[50].stage.done,52);
+  assert.equal(rows[50].stage.total,60);
+  assert.equal(rows[52].next,true);
+  assert.notEqual(rows[61].stage.key,rows[63].stage.key);
+  assert.equal(model.pageGroups(rows,50,true).length,50);
+});
+
+test("an explicitly linked Pi checklist keeps the Codex identity and working turn", async () => {
+  const h = harness();
+  h.render();
+  const data=ready([plan("active",[{...step("Check"),stage:"Verify",todoId:1}])]);
+  h.calls[0].resolve(reply({...data,tracker:"t8",turn:{status:"Working",events:[]}}));
+  await Promise.resolve();
+  h.render();
+  assert.equal(h.view.data.source,"codex");
+  assert.equal(h.view.data.turn.status,"Working");
+  assert.equal(h.view.rows[0].stage.name,"Verify");
+  assert.equal(h.view.rows[0].next,true);
+  assert.ok(h.draws.flat().some(([k,v])=>k==="child" && v==="Milestones from Pi · t8"));
+});
+
+test("desktop Pi refresh keys follow harness and UUID through process changes",async()=>{
+  const h=harness();
+  const term=h.terms[0];
+  term.program.key="pi";
+  term.labels={tasks_pi:"one:42:aaaaaaaa"};
+  h.render();
+  const pi={...ready([plan("active",[step("Keep focus")])],"one"),source:"pi"};
+  h.calls[0].resolve(reply(pi));
+  await Promise.resolve();
+  term.pid=43;
+  term.labels.tasks_pi="one:43:bbbbbbbb";
+  h.render();
+  assert.equal(h.calls.length,2);
+  assert.equal(h.view.rows[0].step.text,"Keep focus");
+  term.labels.tasks_pi="two:43:bbbbbbbb";
+  h.render();
+  assert.equal(h.view.rows.length,0);
+  h.calls[1].resolve(reply(pi));
+  await Promise.resolve();
+  assert.equal(h.view.rows.length,0);
+});

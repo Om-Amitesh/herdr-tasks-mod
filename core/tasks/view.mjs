@@ -48,7 +48,7 @@ export function view(result) {
   const {source, session, state, reason} = result;
   const output = empty(source, session, state, clean(reason).slice(0, 180));
   output.skills = skills(result.skills);
-  if (source === 'codex' && turnLabels.has(result.turn?.status)) output.turn = turnView(result.turn);
+  if (['codex','pi'].includes(source) && turnLabels.has(result.turn?.status)) output.turn = turnView(result.turn);
   let remaining = 2000;
   for (const {id, outcome, steps} of result.plans ?? []) {
     if (!['active','waiting','finished','incomplete','interrupted','cancelled','failed'].includes(outcome)) continue;
@@ -62,7 +62,16 @@ export function view(result) {
     output.plans.push({id: clean(id).slice(0,128), outcome, steps: steps.map((step,index) => {
       if (!['pending','inProgress','completed','cancelled'].includes(step.status) || typeof step.text !== 'string')
         throw new Error('Unknown step format');
-      return {...taskLabel(step.text,index), status: step.status, skills: skills(step.skills)};
+      const label = taskLabel(step.text,index);
+      if (source === 'pi') {
+        const stage = /^\[([^\[\]]{1,64})\] +(.+)$/u.exec(label.text);
+        if (stage && stage[1].trim() && stage[2].trim()) {
+          label.stage = stage[1].trim();
+          label.text = stage[2];
+        }
+        if (Number.isSafeInteger(step.todoId) && step.todoId > 0) label.todoId = step.todoId;
+      }
+      return {...label, status: step.status, skills: skills(step.skills)};
     })});
   }
   return output;
